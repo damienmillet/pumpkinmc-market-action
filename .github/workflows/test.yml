@@ -67,6 +67,7 @@ jobs:
               uses: ./
               with:
                   plugin-name: nonexistent-listing
+                  category: tools
                   warn: 'true'
             - name: Verify skip behavior
               shell: bash
