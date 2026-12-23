@@ -20,6 +20,8 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
   direct inputs or a JSON `metadata-file` (`patch` or `full` validation mode).
 - Generate listing metadata from canonical plugin JSON and a README with the
   companion `generate-market-metadata` action.
+- Smoke-test a built plugin on a real Pumpkin server with the companion
+  `test-pumpkin-plugin` action before publishing.
 - Update media: listing icon (`icon-file`) and screenshots (`screenshots`,
   add-only).
 - Publish, update metadata and update media in a single run, or each
@@ -65,6 +67,27 @@ steps:
 ```
 
 Pin the action to a full-length commit SHA or a version tag in real workflows.
+
+### Read release notes from a file
+
+Use `release-notes-file` to read release notes from a UTF-8 file instead of
+inlining them in the workflow. The file must contain only the desired notes
+(no automatic changelog section extraction). The direct `release-notes` input
+wins when both are set. The file content is sent unchanged in the Market
+version metadata.
+
+```yaml
+- uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    version: 1.2.3
+    wasm-file: dist/my-plugin.wasm
+    release-notes-file: ${{ runner.temp }}/release-notes.md
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+Validation errors are raised for a missing file, an empty or whitespace-only
+file, invalid UTF-8, or a file exceeding the 64 KiB size limit.
 
 ### Verify a signed release before publishing
 
@@ -151,6 +174,37 @@ Per-entry outputs are prefixed with the entry index: `plugin-0-status`,
 entry. When `manifest-file` is not set, single-plugin inputs work exactly as
 before.
 
+### Smoke-test on a real Pumpkin server
+
+The companion [`test-pumpkin-plugin`](actions/test-pumpkin-plugin/README.md)
+action loads a built plugin on a real Pumpkin server in a temporary directory
+before publishing. It downloads a pinned Pumpkin release (SHA-256 verified),
+starts the server on loopback-only free ports, waits for a configurable
+readiness log, optionally runs console commands, fails on unexpected errors,
+and always stops the server and cleans up.
+
+```yaml
+- name: Smoke-test on a real Pumpkin server
+  uses: damienmillet/pumpkinmc-market-action/actions/test-pumpkin-plugin@v1
+  with:
+    wasm-file: target/wasm32-wasip2/release/my_plugin.wasm
+    commands: |
+      list
+      plugins
+
+- name: Publish to Pumpkin Market
+  uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    version: ${{ github.ref_name }}
+    wasm-file: target/wasm32-wasip2/release/my_plugin.wasm
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+The action reuses the build artifact; it does not rebuild the plugin. See the
+[action README](actions/test-pumpkin-plugin/README.md) for the tested
+Pumpkin/API/WASI combination and all configuration options.
+
 ### Update listing metadata only
 
 ```yaml
@@ -229,6 +283,53 @@ listing (`POST /api/plugins/{id}/screenshots`); existing screenshots are never
 removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 (publish, metadata, icon, screenshots) can be combined in a single step.
 
+## Recoverable release workflow templates
+
+This repository provides two workflow templates that implement a recoverable,
+idempotent release pipeline for Pumpkin plugins. Copy them into your plugin
+repository and adapt the marked sections.
+
+### `publish-release.yml` — reusable publish workflow
+
+A `workflow_call` workflow that publishes a plugin release from a tag. It:
+
+- Verifies the tag points to the expected commit **before any write** (fails fast on mismatch).
+- Detects partial `.wasm` / `.sha256` asset pairs and immutable releases, with actionable errors.
+- Reuses existing release assets instead of rebuilding when already present.
+- Downloads existing assets or builds from source when assets are missing.
+- Publishes to Pumpkin Market idempotently (skips when the listing already has the version).
+- Preserves diagnostic artifacts on failure for post-mortem analysis.
+
+See [`.github/workflows/publish-release.yml`](.github/workflows/publish-release.yml)
+for the full template. Adapt the **BUILD SECTION** placeholder with your
+plugin's build command and pin the action references to a full-length commit
+SHA or version tag.
+
+### `recover-release.yml` — manual recovery workflow
+
+A `workflow_dispatch` workflow that finishes an incomplete release from an
+existing tag. It:
+
+- Requires running from the default branch.
+- Serializes concurrent recovery runs per tag (`release-recovery-<tag>` concurrency group).
+- Delegates all safety checks to `publish-release.yml`.
+
+Use it when a release run failed after tagging, a GitHub release is missing
+assets, or the Market publication did not complete. See
+[`.github/workflows/recover-release.yml`](.github/workflows/recover-release.yml).
+
+### Setup
+
+1. Copy both workflow files into your plugin repository's `.github/workflows/`.
+2. In `publish-release.yml`, replace the **BUILD SECTION** placeholder with
+   your build command (e.g. `cargo build --release --target wasm32-wasip2`).
+3. Pin `damienmillet/pumpkinmc-market-action@v1` to a full-length commit SHA
+   or version tag in both workflows.
+4. Add the `PUMPKIN_MARKET_TOKEN` secret (and optionally `PLUGIN_SIGNING_KEY`
+   for signed releases) to your repository.
+5. Call `publish-release.yml` from your release orchestration workflow, or
+   dispatch `recover-release.yml` manually from the Actions tab.
+
 ## Inputs
 
 | Input | Required | Default | Description |
@@ -242,7 +343,8 @@ removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 | `expected-public-key` | No | | Trusted Ed25519 public key used to verify the signed WASM before any Market request |
 | `expected-plugin-name` | No | | Expected signed plugin name; defaults to `plugin-name` and is required with `plugin-id` when verifying |
 | `track` | No | `stable` | Release track: `stable`, `beta` or `alpha` |
-| `release-notes` | No | `""` | Release notes included in the Market version metadata |
+| `release-notes` | No | `""` | Release notes included in the Market version metadata; overrides `release-notes-file` when both are set |
+| `release-notes-file` | No | | Path to a UTF-8 file containing the release notes (used when `release-notes` is empty); the file must contain only the desired notes |
 | `metadata-file` | No | | Path to a JSON object containing listing metadata; combined with direct inputs if needed |
 | `display-name` | No | | Listing display name (metadata field `name`) |
 | `description` | No | | Default en-US listing description; overrides that locale in `translated-descriptions` |
@@ -308,9 +410,11 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 - [x] Publish a release (`.wasm`, version, track, release notes)
 - [x] Publish several plugins from a single step with a JSON manifest
 - [x] Sign and verify Pumpkin plugins with pinned Ed25519 public keys
+- [x] Smoke-test a built plugin on a real Pumpkin server before publishing
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [x] Generate listing metadata from plugin information and README files
 - [x] Media: listing icon and screenshots (add-only)
+- [x] Recoverable release workflow templates (publish + manual recovery)
 
 ## Development
 
