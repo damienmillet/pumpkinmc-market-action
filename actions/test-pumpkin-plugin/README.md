@@ -43,20 +43,20 @@ bumping the tested combination.
 
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
-| `wasm-file` | Yes | | Path to the built plugin `.wasm` file |
-| `ready-pattern` | No | `Server is now running` | Regex to wait for in the server log |
-| `ready-timeout-ms` | No | `90000` | Ready wait timeout in milliseconds |
-| `commands` | No | | Newline-separated console commands to run after ready |
-| `fail-on-error` | No | `true` | Fail on unexpected `ERROR` log lines |
-| `log-level` | No | `info` | `RUST_LOG` level (`info`, `debug`, `trace`) |
-| `config-overrides` | No | | JSON object merged into the generated `pumpkin.toml` |
-| `seed-files` | No | | JSON object of relative file paths to content, created before startup |
+| `wasm-file` | Yes |  | Path to the built plugin .wasm file to load on the test server |
+| `ready-pattern` | No |  | Regex pattern to wait for in the server log before running commands; defaults to "Server is now running" |
+| `ready-timeout-ms` | No |  | How long to wait for the ready pattern in milliseconds; defaults to 90000 |
+| `commands` | No |  | Newline-separated console commands to run after the server is ready |
+| `fail-on-error` | No | true | Fail the action when the server logs ERROR lines; defaults to true |
+| `log-level` | No | `info` | RUST_LOG level for the server (info, debug or trace); defaults to info |
+| `config-overrides` | No |  | JSON object merged into the generated pumpkin.toml |
+| `seed-files` | No |  | JSON object mapping relative file paths to string content, created before startup |
 
 ## Outputs
 
 | Output | Description |
 | --- | --- |
-| `status` | `success` when the smoke test passes |
+| `status` | Test result (success) |
 | `pumpkin-version` | Pumpkin release tested against |
 | `java-port` | Loopback port the Java edition listened on |
 | `bedrock-port` | Loopback port the Bedrock edition listened on |
