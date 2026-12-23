@@ -185,8 +185,13 @@ child process; no network access is needed.
 
 ## Releases
 
-Versioned releases are published as GitHub Releases with `vX.Y.Z` tags and a
-moving major tag (`v1`). See [CHANGELOG](CHANGELOG.md) for the release notes.
+Releases are automated with [Release Please](https://github.com/googleapis/release-please)
+and [Conventional Commits](https://www.conventionalcommits.org/): merging
+commits into `main` opens a release PR that bumps `version.txt` and
+[CHANGELOG](CHANGELOG.md); merging that PR creates the GitHub Release and an
+immutable `vX.Y.Z` tag. The moving major tag (`v1`) is not managed by Release
+Please and is never updated automatically. See [CHANGELOG](CHANGELOG.md) for
+the release notes.
 
 ## License
 
