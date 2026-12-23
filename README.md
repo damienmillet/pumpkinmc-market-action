@@ -168,6 +168,53 @@ listing (`POST /api/plugins/{id}/screenshots`); existing screenshots are never
 removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 (publish, metadata, icon, screenshots) can be combined in a single step.
 
+## Recoverable release workflow templates
+
+This repository provides two workflow templates that implement a recoverable,
+idempotent release pipeline for Pumpkin plugins. Copy them into your plugin
+repository and adapt the marked sections.
+
+### `publish-release.yml` — reusable publish workflow
+
+A `workflow_call` workflow that publishes a plugin release from a tag. It:
+
+- Verifies the tag points to the expected commit **before any write** (fails fast on mismatch).
+- Detects partial `.wasm` / `.sha256` asset pairs and immutable releases, with actionable errors.
+- Reuses existing release assets instead of rebuilding when already present.
+- Downloads existing assets or builds from source when assets are missing.
+- Publishes to Pumpkin Market idempotently (skips when the listing already has the version).
+- Preserves diagnostic artifacts on failure for post-mortem analysis.
+
+See [`.github/workflows/publish-release.yml`](.github/workflows/publish-release.yml)
+for the full template. Adapt the **BUILD SECTION** placeholder with your
+plugin's build command and pin the action references to a full-length commit
+SHA or version tag.
+
+### `recover-release.yml` — manual recovery workflow
+
+A `workflow_dispatch` workflow that finishes an incomplete release from an
+existing tag. It:
+
+- Requires running from the default branch.
+- Serializes concurrent recovery runs per tag (`release-recovery-<tag>` concurrency group).
+- Delegates all safety checks to `publish-release.yml`.
+
+Use it when a release run failed after tagging, a GitHub release is missing
+assets, or the Market publication did not complete. See
+[`.github/workflows/recover-release.yml`](.github/workflows/recover-release.yml).
+
+### Setup
+
+1. Copy both workflow files into your plugin repository's `.github/workflows/`.
+2. In `publish-release.yml`, replace the **BUILD SECTION** placeholder with
+   your build command (e.g. `cargo build --release --target wasm32-wasip2`).
+3. Pin `damienmillet/pumpkinmc-market-action@v1` to a full-length commit SHA
+   or version tag in both workflows.
+4. Add the `PUMPKIN_MARKET_TOKEN` secret (and optionally `PLUGIN_SIGNING_KEY`
+   for signed releases) to your repository.
+5. Call `publish-release.yml` from your release orchestration workflow, or
+   dispatch `recover-release.yml` manually from the Actions tab.
+
 ## Inputs
 
 | Input | Required | Default | Description |
@@ -237,6 +284,7 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [x] Generate listing metadata from plugin information and README files
 - [x] Media: listing icon and screenshots (add-only)
+- [x] Recoverable release workflow templates (publish + manual recovery)
 
 ## Development
 

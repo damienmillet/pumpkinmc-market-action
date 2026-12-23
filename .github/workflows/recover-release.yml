@@ -1,0 +1,99 @@
+name: Recover release
+
+# Template: manual recovery workflow for finishing a plugin release from an existing tag.
+#
+# Copy this file into your plugin repository alongside publish-release.yml.
+# Adapt the workflow_call reference below to match your publish workflow's path.
+#
+# Use this when:
+#   - A release run failed after creating the tag but before finishing publication.
+#   - A GitHub release is missing its .wasm/.sha256 assets.
+#   - The Market publication did not complete.
+#
+# Safety guarantees:
+#   - Only runs from the default branch.
+#   - Concurrent recovery runs for the same tag are serialized (per-tag concurrency).
+#   - Delegates all safety checks to publish-release.yml (tag/commit match, partial
+#     asset detection, idempotent Market upload).
+
+on:
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: Existing plugin release tag to finish (e.g. v1.2.3)
+                required: true
+                type: string
+            plugin-name:
+                description: Exact Market listing name (set this or plugin-id, not both)
+                required: false
+                type: string
+                default: ''
+            plugin-id:
+                description: Numeric or public Market listing ID (set this or plugin-name, not both)
+                required: false
+                type: string
+                default: ''
+            wasm-file:
+                description: Path to the plugin .wasm file, relative to the repository root
+                required: true
+                type: string
+            track:
+                description: Release track (stable, beta or alpha)
+                required: false
+                type: string
+                default: stable
+            market_warn:
+                description: Warn instead of failing when Market credentials or the listing are missing
+                required: false
+                type: boolean
+                default: false
+            sign-plugin:
+                description: Sign the plugin with Ed25519 before uploading (requires PLUGIN_SIGNING_KEY secret)
+                required: false
+                type: boolean
+                default: false
+            developer-name:
+                description: Developer name embedded in signed metadata (required when sign-plugin is true)
+                required: false
+                type: string
+                default: ''
+
+concurrency:
+    group: release-recovery-${{ inputs.tag }}
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    default-branch:
+        name: 🔒 Require the default branch
+        timeout-minutes: 5
+        runs-on: ubuntu-latest
+        steps:
+            - name: 🔒 Require the default branch
+              env:
+                  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+              run: |
+                  if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+                      echo "::error::Run this workflow from $DEFAULT_BRANCH; received $GITHUB_REF."
+                      exit 1
+                  fi
+
+    recover:
+        name: Recover ${{ inputs.tag }}
+        needs: [default-branch]
+        permissions:
+            contents: write
+        # TODO: Update the path below to match your publish workflow's location.
+        uses: ./.github/workflows/publish-release.yml
+        with:
+            tag: ${{ inputs.tag }}
+            plugin-name: ${{ inputs.plugin-name }}
+            plugin-id: ${{ inputs.plugin-id }}
+            wasm-file: ${{ inputs.wasm-file }}
+            track: ${{ inputs.track }}
+            market_warn: ${{ inputs.market_warn }}
+            sign-plugin: ${{ inputs.sign-plugin }}
+            developer-name: ${{ inputs.developer-name }}
+        secrets: inherit
