@@ -226,31 +226,31 @@ removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
-| `plugin-id` | No | | Numeric database ID or public ID of the listing; set this or `plugin-name`, but not both |
-| `plugin-name` | No | | Exact listing name; set this or `plugin-id`, but not both |
-| `version` | No | | Plugin version to publish, without a leading `v`; set together with `wasm-file` |
-| `wasm-file` | No | | Path to the plugin `.wasm` file; set together with `version` |
-| `expected-public-key` | No | | Trusted Ed25519 public key used to verify the signed WASM before any Market request |
-| `expected-plugin-name` | No | | Expected signed plugin name; defaults to `plugin-name` and is required with `plugin-id` when verifying |
-| `track` | No | `stable` | Release track: `stable`, `beta` or `alpha` |
-| `release-notes` | No | `""` | Release notes included in the Market version metadata; overrides `release-notes-file` when both are set |
-| `release-notes-file` | No | | Path to a UTF-8 file containing the release notes (used when `release-notes` is empty); the file must contain only the desired notes |
-| `metadata-file` | No | | Path to a JSON object containing listing metadata; combined with direct inputs if needed |
-| `display-name` | No | | Listing display name (metadata field `name`) |
-| `description` | No | | Default en-US listing description; overrides that locale in `translated-descriptions` |
-| `category` | No | | Listing category |
-| `source-link` | No | | Listing source URL |
-| `youtube-video-url` | No | | Listing YouTube video URL |
-| `keywords` | No | | Comma-separated listing search keywords |
-| `translated-descriptions` | No | | JSON object mapping locale codes to listing descriptions |
-| `is-early-access` | No | | Whether the listing is marked as early access (`true` or `false`) |
-| `commands` | No | | JSON array of listing commands (name, optional aliases, permission, localized descriptions, display order, IDs) |
-| `update-mode` | No | `patch` | Metadata validation mode: `patch` or `full` (all fields required) |
-| `icon-file` | No | | Path to the listing icon image (png, jpg, webp or gif); sent as `preview_image` with the metadata update |
-| `screenshots` | No | | Newline-separated list of screenshot image paths to add to the listing (png, jpg, webp or gif) |
-| `api-token` | No | | Market API token (`plugins:update`, plus `plugins:versions:upload` to publish and `plugins:media:upload` for media); required unless `warn` is `true` |
-| `api-url` | No | `https://market.pumpkinmc.org` | Market base URL; must use `https` (plain HTTP allowed on loopback for tests) |
-| `warn` | No | `false` | Warn and skip instead of failing when the token or listing is unavailable |
+| `plugin-id` | No |  | Numeric database ID or public ID of the Market listing; set this or plugin-name, but not both |
+| `plugin-name` | No |  | Exact listing name; set this or plugin-id, but not both |
+| `version` | No |  | Plugin version to publish, without a leading v; set together with wasm-file |
+| `wasm-file` | No |  | Path to the plugin .wasm file; set together with version |
+| `expected-public-key` | No |  | Trusted Ed25519 public key used to verify the signed WASM before any Market request |
+| `expected-plugin-name` | No |  | Expected signed plugin name; defaults to plugin-name and is required with plugin-id when verifying |
+| `track` | No | `stable` | Release track (stable, beta or alpha) |
+| `release-notes` | No | "" | Release notes to include in Market version metadata; overrides release-notes-file when both are set |
+| `release-notes-file` | No |  | Path to a UTF-8 file containing the release notes (used when release-notes is empty); the file must contain only the desired notes |
+| `metadata-file` | No |  | Path to a JSON object containing listing metadata; combined with direct inputs if needed |
+| `display-name` | No |  | Listing display name (metadata field name) |
+| `description` | No |  | Default en-US listing description; overrides that locale in translated-descriptions |
+| `category` | No |  | Listing category |
+| `source-link` | No |  | Listing source URL |
+| `youtube-video-url` | No |  | Listing YouTube video URL |
+| `keywords` | No |  | Comma-separated listing search keywords |
+| `translated-descriptions` | No |  | JSON object mapping locale codes to listing descriptions |
+| `is-early-access` | No |  | Whether the listing is marked as early access (true or false) |
+| `commands` | No |  | JSON array of listing commands with names, optional aliases and permissions, localized descriptions, display order, and IDs |
+| `update-mode` | No | `patch` | Metadata validation mode, patch or full; full requires all listing metadata fields |
+| `icon-file` | No |  | Path to the listing icon image (png, jpg, webp or gif); sent as preview_image with the metadata update |
+| `screenshots` | No |  | Newline-separated list of screenshot image paths to add to the listing (png, jpg, webp or gif) |
+| `api-token` | No |  | Market API token with plugins:update scope (plus plugins:versions:upload to publish, plugins:media:upload for media); required unless warn is true |
+| `api-url` | No | `https://market.pumpkinmc.org` | Pumpkin Market base URL; must use https |
+| `warn` | No | false | Warn instead of failing when credentials or the Market listing are unavailable |
 
 At least one operation is required: `version` + `wasm-file` to publish a
 release, or at least one metadata, `icon-file` or `screenshots` input.
@@ -261,9 +261,9 @@ release, or at least one metadata, `icon-file` or `screenshots` input.
 | --- | --- |
 | `listing-id` | Resolved numeric Market database ID |
 | `listing-name` | Canonical Market listing name |
-| `status` | Operation result: `success` or `skipped` |
+| `status` | Operation result (success or skipped) |
 | `published-version` | Version successfully published to the listing |
-| `verified-public-key` | Verified Ed25519 public key when `expected-public-key` is set |
+| `verified-public-key` | Verified Ed25519 public key when expected-public-key is set |
 | `verified-issued-at` | Signing timestamp from the verified metadata |
 | `wasm-sha256` | SHA-256 digest of the verified input bytes |
 
@@ -306,15 +306,73 @@ node --test tests/*.test.mjs
 Tests use a mock Market server on `127.0.0.1` and run the real entrypoint in a
 child process; no network access is needed.
 
+### Repository scripts
+
+```sh
+# Generate README input/output tables from action.yml files
+node scripts/generate-readme-tables.mjs
+
+# Check that generated README tables are not stale (used in CI)
+node scripts/generate-readme-tables.mjs --check
+
+# Validate release-please config, manifest, and version.txt consistency
+node scripts/check-release-config.mjs
+```
+
+## CI checks
+
+The CI workflow (`.github/workflows/test.yml`) runs these jobs on every push
+to `main` and every pull request:
+
+| Job | What it checks |
+| --- | --- |
+| `actionlint` | Validates all workflow YAML files with [actionlint](https://github.com/rhysd/actionlint). Invalid workflow syntax fails CI. |
+| `test` | Runs the full test suite with `node --test tests/*.test.mjs`. |
+| `readme-tables` | Regenerates README input/output tables from `action.yml` and fails if the committed tables are stale. |
+| `release-config` | Validates that `release-please-config.json`, `.release-please-manifest.json`, and `version.txt` are consistent. |
+| `external-consumer` | Exercises the action through its public GitHub Actions interface on Ubuntu, macOS, and Windows runners, verifying it executes correctly outside the repository context. |
+
+All third-party actions in workflows are pinned to full-length commit SHAs
+with version comments (e.g. `actions/checkout@11d5960… # v4`).
+
 ## Releases
 
 Releases are automated with [Release Please](https://github.com/googleapis/release-please)
 and [Conventional Commits](https://www.conventionalcommits.org/): merging
 commits into `main` opens a release PR that bumps `version.txt` and
 [CHANGELOG](CHANGELOG.md); merging that PR creates the GitHub Release and an
-immutable `vX.Y.Z` tag. The moving major tag (`v1`) is not managed by Release
-Please and is never updated automatically. See [CHANGELOG](CHANGELOG.md) for
-the release notes.
+immutable `vX.Y.Z` tag. See [CHANGELOG](CHANGELOG.md) for the release notes.
+
+### Release PR CI behavior
+
+Release Please uses the default `GITHUB_TOKEN` to open and update release PRs.
+Workflows triggered by `GITHUB_TOKEN` do **not** start new workflow runs by
+design (to prevent recursive workflow triggers). This means:
+
+- The release PR created by Release Please does **not** trigger the CI
+  workflow automatically.
+- The commits being released have already passed CI on `main` before the
+  release PR was created, so this is safe.
+- The release PR only contains version bumps and changelog updates generated
+  by Release Please — no source code changes.
+
+If you need CI to run on release PRs, use a GitHub App token or a personal
+access token instead of `GITHUB_TOKEN` in the Release Please workflow.
+
+### Major version tag strategy
+
+The moving major tag (`v1`) is **not** managed by Release Please and is
+**never updated automatically**. Release Please only creates immutable
+`vX.Y.Z` tags.
+
+Consumers should pin to one of:
+
+- **Exact version tags** (recommended): `damienmillet/pumpkinmc-market-action@v1.0.0`
+- **Full-length commit SHAs** (most secure): `damienmillet/pumpkinmc-market-action@<sha>`
+
+The `v1` tag exists for convenience but may point to any v1.x.y release. It is
+updated manually when a new major version is released. Do not rely on it for
+reproducible builds.
 
 ## License
 
