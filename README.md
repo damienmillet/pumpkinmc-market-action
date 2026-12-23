@@ -1,7 +1,8 @@
 # Pumpkin MC Market Action
 
 A GitHub Action that publishes a Pumpkin plugin release (`.wasm`) to its
-[Pumpkin Market](https://market.pumpkinmc.org) listing through the Market API.
+[Pumpkin Market](https://market.pumpkinmc.org) listing and updates the listing
+metadata through the Market API.
 
 Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 `FormData` are built in), so there is nothing to install or build.
@@ -10,6 +11,10 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 
 - Publish a new version: uploads the `.wasm` file with its version, release
   track (`stable`, `beta` or `alpha`) and release notes.
+- Update listing metadata: display name, category, descriptions (per locale),
+  keywords, source and video links, early-access flag and commands, from
+  direct inputs or a JSON `metadata-file` (`patch` or `full` validation mode).
+- Publish and update metadata in a single run, or each independently.
 - Resolves the listing by numeric/public ID (`plugin-id`) or by exact name
   (`plugin-name`).
 - **Idempotent**: if the listing already has the requested version, the upload
@@ -51,19 +56,60 @@ steps:
 
 Pin the action to a full-length commit SHA or a version tag in real workflows.
 
+### Update listing metadata only
+
+```yaml
+steps:
+    - name: Update the Market listing
+      uses: damienmillet/pumpkinmc-market-action@v1
+      with:
+          plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+          category: tools
+          description: |
+              A useful administration plugin.
+          keywords: admin, tools
+          commands: |
+              [
+                {"name": "myplugin", "aliases": ["mp"], "permission": "myplugin.admin"}
+              ]
+          api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+Metadata can also come from a JSON file (`metadata-file`), combined with the
+direct inputs above (direct inputs win). `update-mode: full` requires every
+metadata field (`name`, `category`, `sourceLink`, `youtubeVideoUrl`,
+`keywords`, `translatedDescriptions`, `isEarlyAccess`, `commands`); the default
+`patch` mode updates only the provided fields. Publishing a release and
+updating metadata can be combined in one step: the action then performs the
+upload first, then the metadata update.
+
 ## Inputs
 
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
 | `plugin-id` | No | | Numeric database ID or public ID of the listing; set this or `plugin-name`, but not both |
 | `plugin-name` | No | | Exact listing name; set this or `plugin-id`, but not both |
-| `version` | Yes | | Plugin version to publish, without a leading `v` |
-| `wasm-file` | Yes | | Path to the plugin `.wasm` file |
+| `version` | No | | Plugin version to publish, without a leading `v`; set together with `wasm-file` |
+| `wasm-file` | No | | Path to the plugin `.wasm` file; set together with `version` |
 | `track` | No | `stable` | Release track: `stable`, `beta` or `alpha` |
 | `release-notes` | No | `""` | Release notes included in the Market version metadata |
-| `api-token` | No | | Market API token (`plugins:update` + `plugins:versions:upload`); required unless `warn` is `true` |
+| `metadata-file` | No | | Path to a JSON object containing listing metadata; combined with direct inputs if needed |
+| `display-name` | No | | Listing display name (metadata field `name`) |
+| `description` | No | | Default en-US listing description; overrides that locale in `translated-descriptions` |
+| `category` | No | | Listing category |
+| `source-link` | No | | Listing source URL |
+| `youtube-video-url` | No | | Listing YouTube video URL |
+| `keywords` | No | | Comma-separated listing search keywords |
+| `translated-descriptions` | No | | JSON object mapping locale codes to listing descriptions |
+| `is-early-access` | No | | Whether the listing is marked as early access (`true` or `false`) |
+| `commands` | No | | JSON array of listing commands (name, optional aliases, permission, localized descriptions, display order, IDs) |
+| `update-mode` | No | `patch` | Metadata validation mode: `patch` or `full` (all fields required) |
+| `api-token` | No | | Market API token (`plugins:update`, plus `plugins:versions:upload` to publish); required unless `warn` is `true` |
 | `api-url` | No | `https://market.pumpkinmc.org` | Market base URL; must use `https` (plain HTTP allowed on loopback for tests) |
 | `warn` | No | `false` | Warn and skip instead of failing when the token or listing is unavailable |
+
+At least one operation is required: `version` + `wasm-file` to publish a
+release, or at least one metadata input.
 
 ## Outputs
 
@@ -82,14 +128,17 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 - `GET /api/v1/rest/plugins/{id}` — resolve a listing by ID (404 when absent).
 - `GET /api/v1/rest/plugins?q={name}&limit=20&page={n}` — fuzzy search, paged
   until an exact case-insensitive name match is found (up to 10 pages).
-- `PUT /api/plugins/{id}` — multipart upload with a `wasm` file part
-  (`application/wasm`) and a `metadata` JSON part
-  (`{version, track, releaseNotes}`), authenticated with `Authorization: Bearer <token>`.
+- `PUT /api/plugins/{id}` — multipart update, authenticated with
+  `Authorization: Bearer <token>`:
+  - release publication: a `wasm` file part (`application/wasm`) and a
+    `metadata` JSON part (`{version, track, releaseNotes}`);
+  - metadata update: a `metadata` JSON part only (listing fields such as
+    `name`, `category`, `translatedDescriptions`, `commands`…).
 
 ## Roadmap
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
-- [ ] Update listing metadata (category, descriptions, keywords, commands…)
+- [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [ ] Media: listing icon and screenshots
 
 ## Development

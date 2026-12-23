@@ -177,3 +177,109 @@ test('fails when the Market rejects the upload and redacts the token', async () 
         await market.close();
     }
 });
+
+test('updates listing metadata without publishing', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: '1.2.3' });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_VERSION': '',
+                'INPUT_WASM-FILE': '',
+                'INPUT_CATEGORY': 'tools',
+                'INPUT_DESCRIPTION': 'A useful plugin',
+                'INPUT_IS-EARLY-ACCESS': 'true',
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const puts = market.requests.filter((request) => request.method === 'PUT');
+        assert.equal(puts.length, 1);
+        const body = puts[0].body.toString('latin1');
+        assert.ok(body.includes('"category":"tools"'));
+        assert.ok(body.includes('"en-US":"A useful plugin"'));
+        assert.ok(body.includes('"isEarlyAccess":true'));
+        assert.ok(!body.includes('name="wasm"'));
+
+        const output = readFileIfExists(path.join(dir, 'output.txt'));
+        assert.match(output, /status[\s\S]*success/);
+        assert.ok(!output.includes('published-version'));
+        assert.match(readFileIfExists(path.join(dir, 'summary.md')), /Updated Pumpkin Market listing/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishes and updates metadata in a single run', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(
+            baseEnv(dir, { 'INPUT_API-URL': market.baseUrl, 'INPUT_CATEGORY': 'tools' }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const puts = market.requests.filter((request) => request.method === 'PUT');
+        assert.equal(puts.length, 2);
+        assert.ok(puts[0].body.toString('latin1').includes('name="wasm"'));
+        assert.ok(puts[0].body.toString('latin1').includes('"version":"1.2.3"'));
+        assert.ok(!puts[1].body.toString('latin1').includes('name="wasm"'));
+        assert.ok(puts[1].body.toString('latin1').includes('"category":"tools"'));
+
+        const output = readFileIfExists(path.join(dir, 'output.txt'));
+        assert.match(output, /status[\s\S]*success/);
+        assert.match(output, /published-version[\s\S]*1\.2\.3/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('fails when neither a release nor metadata is requested', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(baseEnv(dir, { 'INPUT_VERSION': '', 'INPUT_WASM-FILE': '' }));
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Nothing to do/);
+});
+
+test('fails when version and wasm-file are not set together', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(baseEnv(dir, { 'INPUT_WASM-FILE': '' }));
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /version and wasm-file must be set together/);
+});
+
+test('validates metadata before any network call', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null }));
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(
+            baseEnv(dir, { 'INPUT_API-URL': market.baseUrl, 'INPUT_COMMANDS': '[{"name":""}]' }),
+        );
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, /non-empty name/);
+        assert.equal(market.requests.length, 0);
+    } finally {
+        await market.close();
+    }
+});
+
+test('fails on update-mode full with partial metadata', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(
+        baseEnv(dir, {
+            'INPUT_VERSION': '',
+            'INPUT_WASM-FILE': '',
+            'INPUT_CATEGORY': 'tools',
+            'INPUT_UPDATE-MODE': 'full',
+        }),
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Full metadata is missing fields/);
+});

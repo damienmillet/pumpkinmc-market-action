@@ -92,6 +92,21 @@ export async function publishVersion(baseUrl, listing, { version, track, release
     }
 }
 
+export async function updateListing(baseUrl, listing, metadata, token) {
+    const form = new FormData();
+    form.append('metadata', JSON.stringify(metadata));
+    const response = await marketFetch(`${baseUrl}/api/plugins/${listing.id}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+    });
+    if (!response.ok) {
+        throw new Error(
+            `Market metadata update for ${listing.name} failed (${response.status}): ${await safeResponseBody(response, token)}`,
+        );
+    }
+}
+
 async function searchPage(baseUrl, name, page, secret) {
     const searchUrl = new URL(`${baseUrl}/api/v1/rest/plugins`);
     searchUrl.searchParams.set('q', name);
