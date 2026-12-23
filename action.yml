@@ -1,5 +1,5 @@
-name: Publish to Pumpkin Market
-description: Publish a Pumpkin plugin release (.wasm) to its Pumpkin Market listing via the Market API
+name: Pumpkin Market
+description: Publish a plugin release (.wasm) and update listing metadata on Pumpkin Market via the Market API
 author: damienmillet
 branding:
     icon: upload-cloud
@@ -12,11 +12,11 @@ inputs:
         description: Exact listing name; set this or plugin-id, but not both
         required: false
     version:
-        description: Plugin version to publish, without a leading v
-        required: true
+        description: Plugin version to publish, without a leading v; set together with wasm-file
+        required: false
     wasm-file:
-        description: Path to the plugin .wasm file
-        required: true
+        description: Path to the plugin .wasm file; set together with version
+        required: false
     track:
         description: Release track (stable, beta or alpha)
         required: false
@@ -25,8 +25,42 @@ inputs:
         description: Release notes to include in Market version metadata
         required: false
         default: ''
+    metadata-file:
+        description: Path to a JSON object containing listing metadata; combined with direct inputs if needed
+        required: false
+    display-name:
+        description: Listing display name (metadata field name)
+        required: false
+    description:
+        description: Default en-US listing description; overrides that locale in translated-descriptions
+        required: false
+    category:
+        description: Listing category
+        required: false
+    source-link:
+        description: Listing source URL
+        required: false
+    youtube-video-url:
+        description: Listing YouTube video URL
+        required: false
+    keywords:
+        description: Comma-separated listing search keywords
+        required: false
+    translated-descriptions:
+        description: JSON object mapping locale codes to listing descriptions
+        required: false
+    is-early-access:
+        description: Whether the listing is marked as early access (true or false)
+        required: false
+    commands:
+        description: JSON array of listing commands with names, optional aliases and permissions, localized descriptions, display order, and IDs
+        required: false
+    update-mode:
+        description: Metadata validation mode, patch or full; full requires all listing metadata fields
+        required: false
+        default: patch
     api-token:
-        description: Market API token with plugins:update and plugins:versions:upload scopes; required unless warn is true
+        description: Market API token with plugins:update scope (plus plugins:versions:upload to publish); required unless warn is true
         required: false
     api-url:
         description: Pumpkin Market base URL; must use https

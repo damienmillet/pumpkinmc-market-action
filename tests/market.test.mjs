@@ -7,6 +7,7 @@ import {
     findListingByName,
     marketUrl,
     publishVersion,
+    updateListing,
 } from '../src/market.mjs';
 import { makeTempDir, respondJson, startMockMarket, writeWasmFile } from './helpers.mjs';
 
@@ -224,6 +225,42 @@ test('publishVersion resolves the wasm file relative to the caller cwd', async (
             },
         );
         assert.equal(market.requests.length, 1);
+    } finally {
+        await market.close();
+    }
+});
+
+test('updateListing sends metadata only, without a wasm part', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
+    try {
+        await updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { category: 'tools' }, 'secret-token');
+        assert.equal(market.requests.length, 1);
+        const request = market.requests[0];
+        assert.equal(request.method, 'PUT');
+        assert.equal(request.url, '/api/plugins/42');
+        assert.equal(request.headers.authorization, 'Bearer secret-token');
+        assert.match(request.headers['content-type'], /^multipart\/form-data; boundary=/);
+        const body = request.body.toString('latin1');
+        assert.match(body, /name="metadata"/);
+        assert.ok(body.includes('{"category":"tools"}'));
+        assert.ok(!body.includes('name="wasm"'));
+    } finally {
+        await market.close();
+    }
+});
+
+test('updateListing throws on API error and redacts the token', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 500, 'failure with secret-token inside'));
+    try {
+        await assert.rejects(
+            updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { category: 'tools' }, 'secret-token'),
+            (error) => {
+                assert.match(error.message, /Market metadata update for MyPlugin failed \(500\)/);
+                assert.ok(!error.message.includes('secret-token'));
+                assert.ok(error.message.includes('[redacted]'));
+                return true;
+            },
+        );
     } finally {
         await market.close();
     }
