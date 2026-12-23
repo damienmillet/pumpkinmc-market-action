@@ -64,6 +64,27 @@ steps:
 
 Pin the action to a full-length commit SHA or a version tag in real workflows.
 
+### Read release notes from a file
+
+Use `release-notes-file` to read release notes from a UTF-8 file instead of
+inlining them in the workflow. The file must contain only the desired notes
+(no automatic changelog section extraction). The direct `release-notes` input
+wins when both are set. The file content is sent unchanged in the Market
+version metadata.
+
+```yaml
+- uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    version: 1.2.3
+    wasm-file: dist/my-plugin.wasm
+    release-notes-file: ${{ runner.temp }}/release-notes.md
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+Validation errors are raised for a missing file, an empty or whitespace-only
+file, invalid UTF-8, or a file exceeding the 64 KiB size limit.
+
 ### Verify a signed release before publishing
 
 Set `expected-public-key` to pin the trusted Ed25519 signer. The action checks
@@ -179,7 +200,8 @@ removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 | `expected-public-key` | No | | Trusted Ed25519 public key used to verify the signed WASM before any Market request |
 | `expected-plugin-name` | No | | Expected signed plugin name; defaults to `plugin-name` and is required with `plugin-id` when verifying |
 | `track` | No | `stable` | Release track: `stable`, `beta` or `alpha` |
-| `release-notes` | No | `""` | Release notes included in the Market version metadata |
+| `release-notes` | No | `""` | Release notes included in the Market version metadata; overrides `release-notes-file` when both are set |
+| `release-notes-file` | No | | Path to a UTF-8 file containing the release notes (used when `release-notes` is empty); the file must contain only the desired notes |
 | `metadata-file` | No | | Path to a JSON object containing listing metadata; combined with direct inputs if needed |
 | `display-name` | No | | Listing display name (metadata field `name`) |
 | `description` | No | | Default en-US listing description; overrides that locale in `translated-descriptions` |

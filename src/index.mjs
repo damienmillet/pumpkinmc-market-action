@@ -12,6 +12,7 @@ import {
     uploadScreenshots,
 } from './market.mjs';
 import { buildMetadata } from './metadata.mjs';
+import { resolveReleaseNotes } from './release-notes.mjs';
 import { verifySignatureFile } from './verify-signature.mjs';
 
 const TRACKS = ['stable', 'beta', 'alpha'];
@@ -22,7 +23,7 @@ const version = getInput('version');
 const wasmFile = getInput('wasm-file');
 const token = getInput('api-token');
 const track = getInput('track') || 'stable';
-const releaseNotes = getInput('release-notes');
+const releaseNotes = resolveReleaseNotes(getInput('release-notes'), getInput('release-notes-file'));
 const expectedPublicKey = getInput('expected-public-key');
 const expectedPluginName = getInput('expected-plugin-name');
 const warnOnUnavailable = getInput('warn').toLowerCase() === 'true';
