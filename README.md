@@ -11,6 +11,8 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 
 - Publish a new version: uploads the `.wasm` file with its version, release
   track (`stable`, `beta` or `alpha`) and release notes.
+- Publish several plugins from a single step with a JSON `manifest-file`,
+  with per-plugin validation, outputs and a step summary.
 - Verify an optional Ed25519 publisher signature, trusted public key, plugin
   name and version before any Market request.
 - Update listing metadata: display name, category, descriptions (per locale),
@@ -89,6 +91,65 @@ component for dynamic signing, use the companion
 `market-output-file`, then pass that output to the root action. The companion
 [`sign-pumpkin-plugin`](actions/sign-pumpkin-plugin/README.md) action creates
 the signed artifact and refreshes an adjacent checksum.
+
+### Publish several plugins with a manifest
+
+Set `manifest-file` to a JSON file describing every plugin to release. Each
+entry supports the same fields as the single-plugin inputs (`plugin-id` or
+`plugin-name`, `version`, `wasm-file`, `track`, `release-notes`,
+`expected-public-key`, `expected-plugin-name`, `metadata`, `icon-file`,
+`screenshots`, `update-mode`). The manifest is either a JSON array of entries
+or an object with a `plugins` array.
+
+```yaml
+- uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    manifest-file: .github/market-manifest.json
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+    fail-fast: false
+```
+
+```json
+[
+  {
+    "plugin-id": "123",
+    "version": "1.2.3",
+    "wasm-file": "dist/plugin-a.wasm",
+    "track": "stable",
+    "release-notes": "## Changes\n- Fix plugin behavior",
+    "metadata": { "category": "tools" }
+  },
+  {
+    "plugin-name": "PluginB",
+    "version": "2.0.0",
+    "wasm-file": "dist/plugin-b.wasm",
+    "track": "beta",
+    "icon-file": "assets/plugin-b-icon.png",
+    "screenshots": ["assets/plugin-b-1.png", "assets/plugin-b-2.png"]
+  }
+]
+```
+
+The entire manifest and all local files are validated **before any remote
+write**: duplicate listing selectors, conflicting `plugin-id`/`plugin-name`,
+missing WASM/icon/screenshot files, invalid tracks and invalid metadata all
+fail the step before the first API call.
+
+Entries are processed sequentially. Remote publication is **not atomic**: an
+entry that already succeeded stays published even if a later entry fails.
+
+- `fail-fast: true` (default) stops on the first failed entry; remaining
+  entries are reported as `skipped`.
+- `fail-fast: false` processes every entry and reports each result
+  individually; the step fails at the end if any entry failed.
+
+Per-entry outputs are prefixed with the entry index: `plugin-0-status`,
+`plugin-0-listing-id`, `plugin-0-listing-name`, `plugin-0-published-version`,
+`plugin-0-error`, and so on. Aggregate outputs (`manifest-total`,
+`manifest-succeeded`, `manifest-skipped`, `manifest-failed`,
+`manifest-results`) and a step summary table report the outcome of every
+entry. When `manifest-file` is not set, single-plugin inputs work exactly as
+before.
 
 ### Update listing metadata only
 
@@ -172,6 +233,8 @@ removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
+| `manifest-file` | No | | Path to a JSON manifest for multi-plugin releases; when set, per-plugin inputs are read from the manifest instead |
+| `fail-fast` | No | `true` | In manifest mode, stop on the first failed entry (`true`) or process all entries and report every result (`false`) |
 | `plugin-id` | No | | Numeric database ID or public ID of the listing; set this or `plugin-name`, but not both |
 | `plugin-name` | No | | Exact listing name; set this or `plugin-id`, but not both |
 | `version` | No | | Plugin version to publish, without a leading `v`; set together with `wasm-file` |
@@ -206,11 +269,21 @@ release, or at least one metadata, `icon-file` or `screenshots` input.
 | --- | --- |
 | `listing-id` | Resolved numeric Market database ID |
 | `listing-name` | Canonical Market listing name |
-| `status` | Operation result: `success` or `skipped` |
+| `status` | Operation result: `success`, `skipped` or `failure` |
 | `published-version` | Version successfully published to the listing |
 | `verified-public-key` | Verified Ed25519 public key when `expected-public-key` is set |
 | `verified-issued-at` | Signing timestamp from the verified metadata |
 | `wasm-sha256` | SHA-256 digest of the verified input bytes |
+| `manifest-total` | In manifest mode, total number of entries processed |
+| `manifest-succeeded` | In manifest mode, number of entries that succeeded |
+| `manifest-skipped` | In manifest mode, number of entries that were skipped |
+| `manifest-failed` | In manifest mode, number of entries that failed |
+| `manifest-results` | In manifest mode, JSON array with per-entry results |
+| `plugin-<n>-status` | In manifest mode, status of entry `<n>`: `success`, `skipped` or `failed` |
+| `plugin-<n>-listing-id` | In manifest mode, resolved listing ID for entry `<n>` |
+| `plugin-<n>-listing-name` | In manifest mode, resolved listing name for entry `<n>` |
+| `plugin-<n>-published-version` | In manifest mode, version published for entry `<n>` |
+| `plugin-<n>-error` | In manifest mode, error message when entry `<n>` failed |
 
 ## Market API endpoints used
 
@@ -233,6 +306,7 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 ## Roadmap
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
+- [x] Publish several plugins from a single step with a JSON manifest
 - [x] Sign and verify Pumpkin plugins with pinned Ed25519 public keys
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [x] Generate listing metadata from plugin information and README files

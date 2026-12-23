@@ -12,6 +12,21 @@ const FULL_METADATA_FIELDS = [
     'commands',
 ];
 
+// Validates a pre-parsed metadata object. Throws on invalid input.
+// Returns the metadata object on success.
+export function validateMetadataObject(metadata, updateMode = 'patch') {
+    const mode = (updateMode || 'patch').trim().toLowerCase();
+    if (mode !== 'patch' && mode !== 'full') throw new Error('update-mode must be patch or full');
+    if (!isRecord(metadata)) throw new Error('metadata must be a JSON object');
+    if (Object.keys(metadata).length === 0) throw new Error('Metadata must not be empty');
+    validateMetadata(metadata);
+    if (mode === 'full') {
+        const missing = FULL_METADATA_FIELDS.filter((field) => !Object.hasOwn(metadata, field));
+        if (missing.length) throw new Error(`Full metadata is missing fields: ${missing.join(', ')}`);
+    }
+    return metadata;
+}
+
 // Builds the listing metadata object from the action inputs, or returns null
 // when no metadata input was provided. Throws on invalid input.
 export function buildMetadata(inputs) {
@@ -65,16 +80,8 @@ export function buildMetadata(inputs) {
     }
 
     if (!inputs.metadataFile && !hasDirectInput) return null;
-    if (Object.keys(metadata).length === 0) throw new Error('Metadata must not be empty');
 
-    validateMetadata(metadata);
-
-    if (updateMode === 'full') {
-        const missing = FULL_METADATA_FIELDS.filter((field) => !Object.hasOwn(metadata, field));
-        if (missing.length) throw new Error(`Full metadata is missing fields: ${missing.join(', ')}`);
-    }
-
-    return metadata;
+    return validateMetadataObject(metadata, updateMode);
 }
 
 function parseJsonInput(name, value) {
