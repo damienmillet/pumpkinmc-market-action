@@ -19,7 +19,10 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 - Generate listing metadata from canonical plugin JSON and a README with the
   companion `generate-market-metadata` action.
 - Update media: listing icon (`icon-file`) and screenshots (`screenshots`,
-  add-only).
+  add-only by default; `screenshots-mode: sync` is rejected because the Market
+  API does not expose screenshot list/delete endpoints).
+- `dry-run: true` validates local inputs and resolves the listing without
+  sending any write request (`PUT`, `POST`, `PATCH`, `DELETE`).
 - Publish, update metadata and update media in a single run, or each
   independently.
 - Resolves the listing by numeric/public ID (`plugin-id`) or by exact name
@@ -168,6 +171,31 @@ listing (`POST /api/plugins/{id}/screenshots`); existing screenshots are never
 removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 (publish, metadata, icon, screenshots) can be combined in a single step.
 
+### Dry-run validation
+
+Set `dry-run: true` to validate local inputs (files, metadata, signature,
+image formats) and resolve the listing, without sending any write request.
+The action reports which operations would have been performed and sets the
+`status` output to `success`. Permissions that cannot be verified without a
+write (for example, whether the token can actually upload) are not checked.
+
+```yaml
+- uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    version: 1.2.3
+    wasm-file: dist/my-plugin.wasm
+    dry-run: true
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+### Screenshot synchronization (not yet supported)
+
+`screenshots-mode` accepts `add` (the default) or `sync`. The Market API does
+not currently expose endpoints to list or delete existing screenshots, so
+`screenshots-mode: sync` fails with an explicit error instead of silently
+doing nothing. Use the default `add` mode to append screenshots.
+
 ## Inputs
 
 | Input | Required | Default | Description |
@@ -193,6 +221,8 @@ removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 | `update-mode` | No | `patch` | Metadata validation mode: `patch` or `full` (all fields required) |
 | `icon-file` | No | | Path to the listing icon image (png, jpg, webp or gif); sent as `preview_image` with the metadata update |
 | `screenshots` | No | | Newline-separated list of screenshot image paths to add to the listing (png, jpg, webp or gif) |
+| `screenshots-mode` | No | `add` | Screenshot update mode: `add` appends without removing existing screenshots; `sync` fails explicitly because the Market API does not expose screenshot list/delete endpoints |
+| `dry-run` | No | `false` | Validate inputs and resolve the listing without sending any write request (`PUT`, `POST`, `PATCH`, `DELETE`) |
 | `api-token` | No | | Market API token (`plugins:update`, plus `plugins:versions:upload` to publish and `plugins:media:upload` for media); required unless `warn` is `true` |
 | `api-url` | No | `https://market.pumpkinmc.org` | Market base URL; must use `https` (plain HTTP allowed on loopback for tests) |
 | `warn` | No | `false` | Warn and skip instead of failing when the token or listing is unavailable |
@@ -214,8 +244,11 @@ release, or at least one metadata, `icon-file` or `screenshots` input.
 
 ## Market API endpoints used
 
-The Market API is not publicly documented; these endpoints are derived from the
-official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
+The public REST API is documented at
+[market.pumpkinmc.org/api/docs](https://market.pumpkinmc.org/api/docs/) but
+only covers read endpoints. The write endpoints below are derived from the
+official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code
+and from probing the API:
 
 - `GET /api/v1/rest/plugins/{id}` — resolve a listing by ID (404 when absent).
 - `GET /api/v1/rest/plugins?q={name}&limit=20&page={n}` — fuzzy search, paged
@@ -230,6 +263,19 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 - `POST /api/plugins/{id}/screenshots` — multipart with one `screenshots`
   file part per image (add-only).
 
+### Verified API contract and limitations
+
+- The public `ExternalPluginMetadata` schema exposed by
+  `GET /api/v1/rest/plugins/{id}` does **not** include screenshots, commands,
+  or description fields. Readback assertions are therefore limited to the
+  fields the API actually returns (`id`, `name`, `category`, `version`, …).
+- No documented endpoint lists or deletes existing screenshots.
+  `screenshots-mode: sync` is rejected with an explicit error rather than
+  pretending to synchronize.
+- The API does not document which token scope is required for metadata-only
+  updates; the action requests `plugins:update` and surface API errors
+  verbatim (with the token redacted).
+
 ## Roadmap
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
@@ -237,6 +283,9 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [x] Generate listing metadata from plugin information and README files
 - [x] Media: listing icon and screenshots (add-only)
+- [x] Dry-run validation mode (no write requests)
+- [ ] Screenshot synchronization (`screenshots-mode: sync`) — blocked: the
+  Market API does not expose screenshot list/delete endpoints
 
 ## Development
 

@@ -71,6 +71,14 @@ inputs:
     screenshots:
         description: Newline-separated list of screenshot image paths to add to the listing (png, jpg, webp or gif)
         required: false
+    screenshots-mode:
+        description: Screenshot update mode, add or sync; sync is not yet supported by the Market API and fails explicitly
+        required: false
+        default: add
+    dry-run:
+        description: Validate inputs and resolve the listing without performing any write requests (PUT, POST, PATCH, DELETE)
+        required: false
+        default: 'false'
     api-token:
         description: Market API token with plugins:update scope (plus plugins:versions:upload to publish, plugins:media:upload for media); required unless warn is true
         required: false
