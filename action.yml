@@ -28,9 +28,12 @@ inputs:
         required: false
         default: stable
     release-notes:
-        description: Release notes to include in Market version metadata
+        description: Release notes to include in Market version metadata; overrides release-notes-file when both are set
         required: false
         default: ''
+    release-notes-file:
+        description: Path to a UTF-8 file containing the release notes (used when release-notes is empty); the file must contain only the desired notes
+        required: false
     metadata-file:
         description: Path to a JSON object containing listing metadata; combined with direct inputs if needed
         required: false

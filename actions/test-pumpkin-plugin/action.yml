@@ -1,0 +1,45 @@
+name: Test Pumpkin plugin
+description: Load a built Pumpkin plugin on a real Pumpkin server and run smoke tests before release
+author: damienmillet
+branding:
+    icon: check-circle
+    color: blue
+inputs:
+    wasm-file:
+        description: Path to the built plugin .wasm file to load on the test server
+        required: true
+    ready-pattern:
+        description: Regex pattern to wait for in the server log before running commands; defaults to "Server is now running"
+        required: false
+    ready-timeout-ms:
+        description: How long to wait for the ready pattern in milliseconds; defaults to 90000
+        required: false
+    commands:
+        description: Newline-separated console commands to run after the server is ready
+        required: false
+    fail-on-error:
+        description: Fail the action when the server logs ERROR lines; defaults to true
+        required: false
+        default: 'true'
+    log-level:
+        description: RUST_LOG level for the server (info, debug or trace); defaults to info
+        required: false
+        default: info
+    config-overrides:
+        description: JSON object merged into the generated pumpkin.toml
+        required: false
+    seed-files:
+        description: JSON object mapping relative file paths to string content, created before startup
+        required: false
+outputs:
+    status:
+        description: Test result (success)
+    pumpkin-version:
+        description: Pumpkin release tested against
+    java-port:
+        description: Loopback port the Java edition listened on
+    bedrock-port:
+        description: Loopback port the Bedrock edition listened on
+runs:
+    using: node24
+    main: src/index.mjs
