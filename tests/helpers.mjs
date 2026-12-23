@@ -42,6 +42,12 @@ export function writeWasmFile(dir, name = 'plugin.wasm') {
     return file;
 }
 
+export function writeImageFile(dir, name = 'image.png') {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    return file;
+}
+
 export function runAction(env) {
     const cleanEnv = { ...process.env };
     for (const key of Object.keys(cleanEnv)) {

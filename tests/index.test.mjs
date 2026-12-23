@@ -7,6 +7,7 @@ import {
     respondJson,
     runAction,
     startMockMarket,
+    writeImageFile,
     writeWasmFile,
 } from './helpers.mjs';
 
@@ -282,4 +283,142 @@ test('fails on update-mode full with partial metadata', async () => {
     );
     assert.equal(result.code, 1);
     assert.match(result.stderr, /Full metadata is missing fields/);
+});
+
+test('updates the listing icon only', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: '1.2.3' });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const iconFile = writeImageFile(dir, 'icon.png');
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_VERSION': '',
+                'INPUT_WASM-FILE': '',
+                'INPUT_ICON-FILE': iconFile,
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const puts = market.requests.filter((request) => request.method === 'PUT');
+        assert.equal(puts.length, 1);
+        const body = puts[0].body.toString('latin1');
+        assert.match(body, /name="preview_image"/);
+        assert.ok(!body.includes('name="wasm"'));
+        assert.ok(!body.includes('name="metadata"'));
+        assert.match(readFileIfExists(path.join(dir, 'output.txt')), /status[\s\S]*success/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('adds screenshots only', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: '1.2.3' });
+        respondJson(res, 200, { screenshots: [] });
+    });
+    try {
+        const dir = makeTempDir();
+        const first = writeImageFile(dir, 'first.png');
+        const second = writeImageFile(dir, 'second.png');
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_VERSION': '',
+                'INPUT_WASM-FILE': '',
+                'INPUT_SCREENSHOTS': `${first}\n${second}`,
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const posts = market.requests.filter((request) => request.method === 'POST');
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].url, '/api/plugins/42/screenshots');
+        assert.equal(posts[0].body.toString('latin1').match(/name="screenshots"/g).length, 2);
+        assert.match(readFileIfExists(path.join(dir, 'output.txt')), /status[\s\S]*success/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishes, updates metadata and icon, and adds screenshots in a single run', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const iconFile = writeImageFile(dir, 'icon.png');
+        const shot = writeImageFile(dir, 'shot.png');
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_CATEGORY': 'tools',
+                'INPUT_ICON-FILE': iconFile,
+                'INPUT_SCREENSHOTS': shot,
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const puts = market.requests.filter((request) => request.method === 'PUT');
+        assert.equal(puts.length, 2);
+        assert.ok(puts[0].body.toString('latin1').includes('name="wasm"'));
+        const second = puts[1].body.toString('latin1');
+        assert.ok(second.includes('"category":"tools"'));
+        assert.match(second, /name="preview_image"/);
+
+        const posts = market.requests.filter((request) => request.method === 'POST');
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].url, '/api/plugins/42/screenshots');
+
+        const output = readFileIfExists(path.join(dir, 'output.txt'));
+        assert.match(output, /status[\s\S]*success/);
+        assert.match(output, /published-version[\s\S]*1\.2\.3/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('rejects an unsupported image format before any network call', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null }));
+    try {
+        const dir = makeTempDir();
+        const iconFile = writeImageFile(dir, 'icon.bmp');
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_VERSION': '',
+                'INPUT_WASM-FILE': '',
+                'INPUT_ICON-FILE': iconFile,
+            }),
+        );
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, /Unsupported image format/);
+        assert.equal(market.requests.length, 0);
+    } finally {
+        await market.close();
+    }
+});
+
+test('rejects a missing screenshot file before any network call', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null }));
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_VERSION': '',
+                'INPUT_WASM-FILE': '',
+                'INPUT_SCREENSHOTS': path.join(dir, 'missing.png'),
+            }),
+        );
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, /Screenshot file not found/);
+        assert.equal(market.requests.length, 0);
+    } finally {
+        await market.close();
+    }
 });

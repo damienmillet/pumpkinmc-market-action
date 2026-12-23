@@ -5,11 +5,13 @@ import {
     MARKET_URL,
     findListingById,
     findListingByName,
+    imageContentType,
     marketUrl,
     publishVersion,
     updateListing,
+    uploadScreenshots,
 } from '../src/market.mjs';
-import { makeTempDir, respondJson, startMockMarket, writeWasmFile } from './helpers.mjs';
+import { makeTempDir, respondJson, startMockMarket, writeImageFile, writeWasmFile } from './helpers.mjs';
 
 test('marketUrl defaults to the public Market URL', () => {
     assert.equal(marketUrl(''), MARKET_URL);
@@ -233,7 +235,7 @@ test('publishVersion resolves the wasm file relative to the caller cwd', async (
 test('updateListing sends metadata only, without a wasm part', async () => {
     const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
     try {
-        await updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { category: 'tools' }, 'secret-token');
+        await updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { metadata: { category: 'tools' } }, 'secret-token');
         assert.equal(market.requests.length, 1);
         const request = market.requests[0];
         assert.equal(request.method, 'PUT');
@@ -253,9 +255,105 @@ test('updateListing throws on API error and redacts the token', async () => {
     const market = await startMockMarket((req, res) => respondJson(res, 500, 'failure with secret-token inside'));
     try {
         await assert.rejects(
-            updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { category: 'tools' }, 'secret-token'),
+            updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { metadata: { category: 'tools' } }, 'secret-token'),
             (error) => {
-                assert.match(error.message, /Market metadata update for MyPlugin failed \(500\)/);
+                assert.match(error.message, /Market update for MyPlugin failed \(500\)/);
+                assert.ok(!error.message.includes('secret-token'));
+                assert.ok(error.message.includes('[redacted]'));
+                return true;
+            },
+        );
+    } finally {
+        await market.close();
+    }
+});
+
+test('imageContentType supports common image formats and rejects others', () => {
+    assert.equal(imageContentType('icon.png'), 'image/png');
+    assert.equal(imageContentType('icon.PNG'), 'image/png');
+    assert.equal(imageContentType('photo.jpg'), 'image/jpeg');
+    assert.equal(imageContentType('photo.jpeg'), 'image/jpeg');
+    assert.equal(imageContentType('photo.webp'), 'image/webp');
+    assert.equal(imageContentType('anim.gif'), 'image/gif');
+    assert.throws(() => imageContentType('notes.txt'), /Unsupported image format/);
+});
+
+test('updateListing sends an icon only', async () => {
+    const dir = makeTempDir();
+    const iconFile = writeImageFile(dir, 'icon.png');
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
+    try {
+        await updateListing(market.baseUrl, { id: 42, name: 'MyPlugin' }, { metadata: null, iconFile }, 'secret-token');
+        const request = market.requests[0];
+        assert.equal(request.method, 'PUT');
+        assert.equal(request.url, '/api/plugins/42');
+        const body = request.body.toString('latin1');
+        assert.match(body, /name="preview_image"/);
+        assert.match(body, /image\/png/);
+        assert.ok(!body.includes('name="metadata"'));
+        assert.ok(!body.includes('name="wasm"'));
+    } finally {
+        await market.close();
+    }
+});
+
+test('updateListing sends metadata and icon together', async () => {
+    const dir = makeTempDir();
+    const iconFile = writeImageFile(dir, 'icon.png');
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
+    try {
+        await updateListing(
+            market.baseUrl,
+            { id: 42, name: 'MyPlugin' },
+            { metadata: { category: 'tools' }, iconFile },
+            'secret-token',
+        );
+        const body = market.requests[0].body.toString('latin1');
+        assert.match(body, /name="metadata"/);
+        assert.ok(body.includes('{"category":"tools"}'));
+        assert.match(body, /name="preview_image"/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('updateListing requires metadata or an icon', async () => {
+    await assert.rejects(
+        updateListing('http://127.0.0.1:1', { id: 42, name: 'MyPlugin' }, { metadata: null, iconFile: null }, 'token'),
+        /requires metadata or an icon file/,
+    );
+});
+
+test('uploadScreenshots posts every file as a screenshots part', async () => {
+    const dir = makeTempDir();
+    const first = writeImageFile(dir, 'first.png');
+    const second = writeImageFile(dir, 'second.png');
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { screenshots: [] }));
+    try {
+        await uploadScreenshots(market.baseUrl, { id: 42, name: 'MyPlugin' }, [first, second], 'secret-token');
+        assert.equal(market.requests.length, 1);
+        const request = market.requests[0];
+        assert.equal(request.method, 'POST');
+        assert.equal(request.url, '/api/plugins/42/screenshots');
+        assert.equal(request.headers.authorization, 'Bearer secret-token');
+        const body = request.body.toString('latin1');
+        assert.equal(body.match(/name="screenshots"/g).length, 2);
+        assert.match(body, /filename="first\.png"/);
+        assert.match(body, /filename="second\.png"/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('uploadScreenshots throws on API error and redacts the token', async () => {
+    const dir = makeTempDir();
+    const file = writeImageFile(dir, 'shot.png');
+    const market = await startMockMarket((req, res) => respondJson(res, 500, 'failure with secret-token inside'));
+    try {
+        await assert.rejects(
+            uploadScreenshots(market.baseUrl, { id: 42, name: 'MyPlugin' }, [file], 'secret-token'),
+            (error) => {
+                assert.match(error.message, /Market screenshot upload for MyPlugin failed \(500\)/);
                 assert.ok(!error.message.includes('secret-token'));
                 assert.ok(error.message.includes('[redacted]'));
                 return true;
