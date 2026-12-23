@@ -1,0 +1,35 @@
+name: Sign Pumpkin plugin
+description: Sign a Pumpkin plugin WebAssembly file with Ed25519 release metadata
+author: damienmillet
+branding:
+    icon: lock
+    color: purple
+inputs:
+    plugin-name:
+        description: Exact plugin name embedded in the signed metadata
+        required: true
+    version:
+        description: Plugin version embedded without a leading v
+        required: true
+    wasm-file:
+        description: Path to the plugin .wasm file to sign in place
+        required: true
+    developer-name:
+        description: Developer name embedded in the signed metadata
+        required: true
+    signing-key:
+        description: 32-byte Ed25519 secret seed as 64 hexadecimal characters
+        required: true
+    issued-at:
+        description: Signing timestamp embedded in metadata; defaults to the current UTC time
+        required: false
+outputs:
+    public-key:
+        description: Ed25519 public key derived from the signing key
+    sha256:
+        description: SHA-256 digest of the signed WASM bytes
+    issued-at:
+        description: Signing timestamp embedded in metadata
+runs:
+    using: node24
+    main: src/index.mjs

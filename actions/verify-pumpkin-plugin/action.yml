@@ -1,0 +1,44 @@
+name: Verify Pumpkin plugin
+description: Verify a Pumpkin plugin signature, trusted public key, name, and version
+author: damienmillet
+branding:
+    icon: shield
+    color: green
+inputs:
+    wasm-file:
+        description: Path to the signed Pumpkin plugin .wasm file
+        required: true
+    expected-public-key:
+        description: Trusted 32-byte Ed25519 public key as 64 hexadecimal characters
+        required: true
+    plugin-name:
+        description: Expected exact plugin name in the signed metadata
+        required: true
+    version:
+        description: Expected exact plugin version in the signed metadata
+        required: true
+    market-output-file:
+        description: Optional separate output path for the verified component with trailing publisher signing sections removed
+        required: false
+outputs:
+    verified-count:
+        description: Number of files successfully verified
+    plugin-name:
+        description: Plugin name from the signed metadata
+    version:
+        description: Version from the signed metadata
+    developer-name:
+        description: Developer name from the signed metadata
+    public-key:
+        description: Verified Ed25519 public key
+    issued-at:
+        description: Signing timestamp from the signed metadata
+    sha256:
+        description: SHA-256 digest of the verified input bytes
+    market-output-file:
+        description: Absolute path of the cleaned Market component when requested
+    market-sha256:
+        description: SHA-256 digest of the cleaned Market component when requested
+runs:
+    using: node24
+    main: src/index.mjs
