@@ -12,6 +12,7 @@ import {
     uploadScreenshots,
 } from './market.mjs';
 import { buildMetadata } from './metadata.mjs';
+import { verifySignatureFile } from './verify-signature.mjs';
 
 const TRACKS = ['stable', 'beta', 'alpha'];
 
@@ -22,6 +23,8 @@ const wasmFile = getInput('wasm-file');
 const token = getInput('api-token');
 const track = getInput('track') || 'stable';
 const releaseNotes = getInput('release-notes');
+const expectedPublicKey = getInput('expected-public-key');
+const expectedPluginName = getInput('expected-plugin-name');
 const warnOnUnavailable = getInput('warn').toLowerCase() === 'true';
 
 try {
@@ -44,6 +47,21 @@ async function main() {
     if (wantsPublish) {
         file = path.resolve(process.cwd(), wasmFile);
         if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`WASM file not found: ${file}`);
+    }
+
+    if (expectedPluginName && !expectedPublicKey) throw new Error('expected-plugin-name requires expected-public-key');
+    if (expectedPublicKey) {
+        if (!wantsPublish) throw new Error('expected-public-key requires version and wasm-file');
+        const signedPluginName = expectedPluginName || pluginName;
+        if (!signedPluginName) throw new Error('expected-plugin-name is required when publishing by plugin-id');
+        const verification = verifySignatureFile(file, {
+            expectedPublicKey,
+            expectedPluginName: signedPluginName,
+            expectedVersion: version,
+        });
+        setOutput('verified-public-key', verification.publicKeyHex);
+        setOutput('verified-issued-at', verification.metadata.issued_at);
+        setOutput('wasm-sha256', verification.sha256);
     }
 
     const metadata = buildMetadata({

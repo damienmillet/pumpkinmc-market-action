@@ -11,6 +11,8 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 
 - Publish a new version: uploads the `.wasm` file with its version, release
   track (`stable`, `beta` or `alpha`) and release notes.
+- Verify an optional Ed25519 publisher signature, trusted public key, plugin
+  name and version before any Market request.
 - Update listing metadata: display name, category, descriptions (per locale),
   keywords, source and video links, early-access flag and commands, from
   direct inputs or a JSON `metadata-file` (`patch` or `full` validation mode).
@@ -59,6 +61,32 @@ steps:
 ```
 
 Pin the action to a full-length commit SHA or a version tag in real workflows.
+
+### Verify a signed release before publishing
+
+Set `expected-public-key` to pin the trusted Ed25519 signer. The action checks
+the signature, exact plugin name and version before any Market request. The
+expected name defaults to `plugin-name`; set `expected-plugin-name` explicitly
+when selecting the listing by `plugin-id`.
+
+```yaml
+- uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    expected-plugin-name: MyPlugin
+    expected-public-key: ${{ vars.PLUGIN_SIGNING_PUBLIC_KEY }}
+    version: 1.2.3
+    wasm-file: dist/my-plugin-signed.wasm
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+The root action uploads the exact bytes it receives. For the flow where the
+GitHub release keeps the publisher-signed artifact and Market receives a clean
+component for dynamic signing, use the companion
+[`verify-pumpkin-plugin`](actions/verify-pumpkin-plugin/README.md) action with
+`market-output-file`, then pass that output to the root action. The companion
+[`sign-pumpkin-plugin`](actions/sign-pumpkin-plugin/README.md) action creates
+the signed artifact and refreshes an adjacent checksum.
 
 ### Update listing metadata only
 
@@ -116,6 +144,8 @@ removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
 | `plugin-name` | No | | Exact listing name; set this or `plugin-id`, but not both |
 | `version` | No | | Plugin version to publish, without a leading `v`; set together with `wasm-file` |
 | `wasm-file` | No | | Path to the plugin `.wasm` file; set together with `version` |
+| `expected-public-key` | No | | Trusted Ed25519 public key used to verify the signed WASM before any Market request |
+| `expected-plugin-name` | No | | Expected signed plugin name; defaults to `plugin-name` and is required with `plugin-id` when verifying |
 | `track` | No | `stable` | Release track: `stable`, `beta` or `alpha` |
 | `release-notes` | No | `""` | Release notes included in the Market version metadata |
 | `metadata-file` | No | | Path to a JSON object containing listing metadata; combined with direct inputs if needed |
@@ -146,6 +176,9 @@ release, or at least one metadata, `icon-file` or `screenshots` input.
 | `listing-name` | Canonical Market listing name |
 | `status` | Operation result: `success` or `skipped` |
 | `published-version` | Version successfully published to the listing |
+| `verified-public-key` | Verified Ed25519 public key when `expected-public-key` is set |
+| `verified-issued-at` | Signing timestamp from the verified metadata |
+| `wasm-sha256` | SHA-256 digest of the verified input bytes |
 
 ## Market API endpoints used
 
@@ -168,6 +201,7 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 ## Roadmap
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
+- [x] Sign and verify Pumpkin plugins with pinned Ed25519 public keys
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [x] Media: listing icon and screenshots (add-only)
 
