@@ -1,5 +1,5 @@
 name: Pumpkin Market
-description: Publish a plugin release (.wasm) and update listing metadata on Pumpkin Market via the Market API
+description: Publish a plugin release (.wasm), update listing metadata and media on Pumpkin Market via the Market API
 author: damienmillet
 branding:
     icon: upload-cloud
@@ -59,8 +59,14 @@ inputs:
         description: Metadata validation mode, patch or full; full requires all listing metadata fields
         required: false
         default: patch
+    icon-file:
+        description: Path to the listing icon image (png, jpg, webp or gif); sent as preview_image with the metadata update
+        required: false
+    screenshots:
+        description: Newline-separated list of screenshot image paths to add to the listing (png, jpg, webp or gif)
+        required: false
     api-token:
-        description: Market API token with plugins:update scope (plus plugins:versions:upload to publish); required unless warn is true
+        description: Market API token with plugins:update scope (plus plugins:versions:upload to publish, plugins:media:upload for media); required unless warn is true
         required: false
     api-url:
         description: Pumpkin Market base URL; must use https

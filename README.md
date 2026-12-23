@@ -1,8 +1,8 @@
 # Pumpkin MC Market Action
 
 A GitHub Action that publishes a Pumpkin plugin release (`.wasm`) to its
-[Pumpkin Market](https://market.pumpkinmc.org) listing and updates the listing
-metadata through the Market API.
+[Pumpkin Market](https://market.pumpkinmc.org) listing, and updates the listing
+metadata and media through the Market API.
 
 Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 `FormData` are built in), so there is nothing to install or build.
@@ -14,7 +14,10 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 - Update listing metadata: display name, category, descriptions (per locale),
   keywords, source and video links, early-access flag and commands, from
   direct inputs or a JSON `metadata-file` (`patch` or `full` validation mode).
-- Publish and update metadata in a single run, or each independently.
+- Update media: listing icon (`icon-file`) and screenshots (`screenshots`,
+  add-only).
+- Publish, update metadata and update media in a single run, or each
+  independently.
 - Resolves the listing by numeric/public ID (`plugin-id`) or by exact name
   (`plugin-name`).
 - **Idempotent**: if the listing already has the requested version, the upload
@@ -29,7 +32,8 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 1. Create the plugin listing on [market.pumpkinmc.org](https://market.pumpkinmc.org)
    (the API publishes to an existing listing; it does not create one).
 2. Generate a Market API token in your account settings with the
-   `plugins:update` and `plugins:versions:upload` scopes.
+   `plugins:update` scope, plus `plugins:versions:upload` to publish releases
+   and `plugins:media:upload` to update the icon and screenshots.
 3. Store the token as a GitHub Actions secret, e.g. `PUMPKIN_MARKET_TOKEN`.
 
 ## Usage
@@ -83,6 +87,27 @@ metadata field (`name`, `category`, `sourceLink`, `youtubeVideoUrl`,
 updating metadata can be combined in one step: the action then performs the
 upload first, then the metadata update.
 
+### Update media
+
+```yaml
+steps:
+    - name: Update the Market listing media
+      uses: damienmillet/pumpkinmc-market-action@v1
+      with:
+          plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+          icon-file: assets/icon.png
+          screenshots: |
+              assets/screenshot-1.png
+              assets/screenshot-2.png
+          api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+The icon is sent as `preview_image` together with the metadata update (or on
+its own when no metadata input is set). Screenshots are **added** to the
+listing (`POST /api/plugins/{id}/screenshots`); existing screenshots are never
+removed. Supported image formats: png, jpg, jpeg, webp, gif. All operations
+(publish, metadata, icon, screenshots) can be combined in a single step.
+
 ## Inputs
 
 | Input | Required | Default | Description |
@@ -104,12 +129,14 @@ upload first, then the metadata update.
 | `is-early-access` | No | | Whether the listing is marked as early access (`true` or `false`) |
 | `commands` | No | | JSON array of listing commands (name, optional aliases, permission, localized descriptions, display order, IDs) |
 | `update-mode` | No | `patch` | Metadata validation mode: `patch` or `full` (all fields required) |
-| `api-token` | No | | Market API token (`plugins:update`, plus `plugins:versions:upload` to publish); required unless `warn` is `true` |
+| `icon-file` | No | | Path to the listing icon image (png, jpg, webp or gif); sent as `preview_image` with the metadata update |
+| `screenshots` | No | | Newline-separated list of screenshot image paths to add to the listing (png, jpg, webp or gif) |
+| `api-token` | No | | Market API token (`plugins:update`, plus `plugins:versions:upload` to publish and `plugins:media:upload` for media); required unless `warn` is `true` |
 | `api-url` | No | `https://market.pumpkinmc.org` | Market base URL; must use `https` (plain HTTP allowed on loopback for tests) |
 | `warn` | No | `false` | Warn and skip instead of failing when the token or listing is unavailable |
 
 At least one operation is required: `version` + `wasm-file` to publish a
-release, or at least one metadata input.
+release, or at least one metadata, `icon-file` or `screenshots` input.
 
 ## Outputs
 
@@ -133,13 +160,16 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
   - release publication: a `wasm` file part (`application/wasm`) and a
     `metadata` JSON part (`{version, track, releaseNotes}`);
   - metadata update: a `metadata` JSON part only (listing fields such as
-    `name`, `category`, `translatedDescriptions`, `commands`…).
+    `name`, `category`, `translatedDescriptions`, `commands`…);
+  - icon update: a `preview_image` file part, alone or with `metadata`.
+- `POST /api/plugins/{id}/screenshots` — multipart with one `screenshots`
+  file part per image (add-only).
 
 ## Roadmap
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
-- [ ] Media: listing icon and screenshots
+- [x] Media: listing icon and screenshots (add-only)
 
 ## Development
 

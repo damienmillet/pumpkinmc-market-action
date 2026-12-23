@@ -92,9 +92,30 @@ export async function publishVersion(baseUrl, listing, { version, track, release
     }
 }
 
-export async function updateListing(baseUrl, listing, metadata, token) {
+const IMAGE_CONTENT_TYPES = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+};
+
+export function imageContentType(file) {
+    const type = IMAGE_CONTENT_TYPES[path.extname(file).toLowerCase()];
+    if (!type) {
+        throw new Error(`Unsupported image format for ${file}: expected one of ${Object.keys(IMAGE_CONTENT_TYPES).join(', ')}`);
+    }
+    return type;
+}
+
+export async function updateListing(baseUrl, listing, { metadata, iconFile }, token) {
+    if (!metadata && !iconFile) throw new Error('updateListing requires metadata or an icon file');
     const form = new FormData();
-    form.append('metadata', JSON.stringify(metadata));
+    if (metadata) form.append('metadata', JSON.stringify(metadata));
+    if (iconFile) {
+        const file = path.resolve(iconFile);
+        form.append('preview_image', new Blob([readFileSync(file)], { type: imageContentType(file) }), path.basename(file));
+    }
     const response = await marketFetch(`${baseUrl}/api/plugins/${listing.id}`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}` },
@@ -102,7 +123,29 @@ export async function updateListing(baseUrl, listing, metadata, token) {
     });
     if (!response.ok) {
         throw new Error(
-            `Market metadata update for ${listing.name} failed (${response.status}): ${await safeResponseBody(response, token)}`,
+            `Market update for ${listing.name} failed (${response.status}): ${await safeResponseBody(response, token)}`,
+        );
+    }
+}
+
+export async function uploadScreenshots(baseUrl, listing, files, token) {
+    const form = new FormData();
+    for (const file of files) {
+        const resolved = path.resolve(file);
+        form.append(
+            'screenshots',
+            new Blob([readFileSync(resolved)], { type: imageContentType(resolved) }),
+            path.basename(resolved),
+        );
+    }
+    const response = await marketFetch(`${baseUrl}/api/plugins/${listing.id}/screenshots`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+    });
+    if (!response.ok) {
+        throw new Error(
+            `Market screenshot upload for ${listing.name} failed (${response.status}): ${await safeResponseBody(response, token)}`,
         );
     }
 }

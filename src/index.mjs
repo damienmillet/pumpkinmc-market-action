@@ -2,7 +2,15 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getInput, setOutput } from './inputs.mjs';
 import { appendSummary, escapeMarkdownText, logError, logWarning } from './summary.mjs';
-import { findListingById, findListingByName, marketUrl, publishVersion, updateListing } from './market.mjs';
+import {
+    findListingById,
+    findListingByName,
+    imageContentType,
+    marketUrl,
+    publishVersion,
+    updateListing,
+    uploadScreenshots,
+} from './market.mjs';
 import { buildMetadata } from './metadata.mjs';
 
 const TRACKS = ['stable', 'beta', 'alpha'];
@@ -53,8 +61,15 @@ async function main() {
     });
     const wantsMetadata = metadata !== null;
 
-    if (!wantsPublish && !wantsMetadata) {
-        throw new Error('Nothing to do: set version + wasm-file to publish a release, or provide at least one metadata input');
+    const icon = parseImageFile(getInput('icon-file'), 'Icon');
+    const screenshotFiles = parseScreenshots(getInput('screenshots'));
+    const wantsIcon = icon !== null;
+    const wantsScreenshots = screenshotFiles.length > 0;
+
+    if (!wantsPublish && !wantsMetadata && !wantsIcon && !wantsScreenshots) {
+        throw new Error(
+            'Nothing to do: set version + wasm-file to publish a release, or provide metadata, icon-file or screenshots inputs',
+        );
     }
 
     if (!token) {
@@ -78,7 +93,8 @@ async function main() {
     setOutput('listing-name', listing.name);
 
     if (wantsPublish) await publish(listing, baseUrl, file);
-    if (wantsMetadata) await updateMetadata(listing, baseUrl, metadata);
+    if (wantsMetadata || wantsIcon) await updateMetadata(listing, baseUrl, metadata, icon);
+    if (wantsScreenshots) await addScreenshots(listing, baseUrl, screenshotFiles);
 
     setOutput('status', 'success');
 }
@@ -107,11 +123,35 @@ async function publish(listing, baseUrl, file) {
     );
 }
 
-async function updateMetadata(listing, baseUrl, metadata) {
-    await updateListing(baseUrl, listing, metadata, token);
-    const message = `Updated metadata for Market listing ${JSON.stringify(listing.name)} (${listing.id}).`;
+async function updateMetadata(listing, baseUrl, metadata, icon) {
+    await updateListing(baseUrl, listing, { metadata, iconFile: icon }, token);
+    const parts = [metadata ? 'metadata' : null, icon ? 'icon' : null].filter(Boolean).join(' and ');
+    const message = `Updated ${parts} for Market listing ${JSON.stringify(listing.name)} (${listing.id}).`;
     console.log(message);
     appendSummary(`### 🛒 Updated Pumpkin Market listing\n${escapeMarkdownText(message)}\n`);
+}
+
+async function addScreenshots(listing, baseUrl, files) {
+    await uploadScreenshots(baseUrl, listing, files, token);
+    const message = `Uploaded ${files.length} screenshot(s) to Market listing ${JSON.stringify(listing.name)} (${listing.id}).`;
+    console.log(message);
+    appendSummary(`### 🛒 Updated Pumpkin Market listing\n${escapeMarkdownText(message)}\n`);
+}
+
+function parseImageFile(value, label) {
+    if (!value) return null;
+    const file = path.resolve(process.cwd(), value);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`${label} file not found: ${file}`);
+    imageContentType(file);
+    return file;
+}
+
+function parseScreenshots(value) {
+    return value
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => parseImageFile(line, 'Screenshot'));
 }
 
 function unavailable(message) {
