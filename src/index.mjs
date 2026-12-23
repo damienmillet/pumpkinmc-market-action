@@ -36,6 +36,7 @@ if (manifestFile) {
 
 async function runSinglePluginMode() {
     const TRACKS = ['stable', 'beta', 'alpha'];
+    const SCREENSHOTS_MODES = ['add', 'sync'];
 
     const pluginName = getInput('plugin-name');
     const pluginId = getInput('plugin-id');
@@ -47,8 +48,13 @@ async function runSinglePluginMode() {
     const expectedPublicKey = getInput('expected-public-key');
     const expectedPluginName = getInput('expected-plugin-name');
     const warnOnUnavailable = getInput('warn').toLowerCase() === 'true';
+    const dryRun = getInput('dry-run').toLowerCase() === 'true';
+    const screenshotsMode = (getInput('screenshots-mode') || 'add').trim().toLowerCase();
 
     if (Boolean(pluginName) === Boolean(pluginId)) throw new Error('Set exactly one of plugin-name or plugin-id');
+    if (!SCREENSHOTS_MODES.includes(screenshotsMode)) {
+        throw new Error(`screenshots-mode must be one of: ${SCREENSHOTS_MODES.join(', ')}`);
+    }
 
     const wantsPublish = Boolean(version || wasmFile);
     if (wantsPublish && (!version || !wasmFile)) {
@@ -122,6 +128,33 @@ async function runSinglePluginMode() {
 
     setOutput('listing-id', String(listing.id));
     setOutput('listing-name', listing.name);
+
+    if (wantsScreenshots && screenshotsMode === 'sync') {
+        throw new Error(
+            'screenshots-mode: sync is not supported: the Market API does not expose endpoints to list or delete existing screenshots. Use screenshots-mode: add (the default) to append screenshots without removing existing ones.',
+        );
+    }
+
+    if (dryRun) {
+        const actions = [];
+        if (wantsPublish) {
+            actions.push(
+                listing.version === version
+                    ? `publish ${version} (already present, would be skipped)`
+                    : `publish ${version} (track: ${track})`,
+            );
+        }
+        if (wantsMetadata || wantsIcon) {
+            const parts = [metadata ? 'metadata' : null, icon ? 'icon' : null].filter(Boolean).join(' and ');
+            actions.push(`update ${parts}`);
+        }
+        if (wantsScreenshots) actions.push(`add ${screenshotFiles.length} screenshot(s) (mode: ${screenshotsMode})`);
+        const message = `Dry run: validated inputs and resolved listing ${JSON.stringify(listing.name)} (${listing.id}). Would perform: ${actions.join('; ')}. No write requests were sent.`;
+        console.log(message);
+        appendSummary(`### 🔍 Dry run: no changes on Pumpkin Market\n${escapeMarkdownText(message)}\n`);
+        setOutput('status', 'success');
+        return;
+    }
 
     if (wantsPublish) await publish(listing, baseUrl, file, version, track, releaseNotes, token);
     if (wantsMetadata || wantsIcon) await updateMetadata(listing, baseUrl, metadata, icon, token);
