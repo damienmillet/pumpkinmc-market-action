@@ -1,0 +1,269 @@
+name: Publish release
+
+# Template: reusable release workflow for Pumpkin plugins.
+#
+# Copy this file into your plugin repository and adapt the marked sections:
+#   1. BUILD SECTION — replace the placeholder build step with your plugin's build command.
+#   2. PLUGIN METADATA — set the default plugin name, wasm path, and signing identity.
+#   3. ACTION PIN — pin damienmillet/pumpkinmc-market-action to a full-length commit SHA or version tag.
+#
+# This workflow is called by:
+#   - Your release orchestration workflow (e.g. after Release Please creates a tag).
+#   - recover-release.yml for manual recovery from an existing tag.
+#
+# Safety guarantees:
+#   - Fails before any write when the tag does not point to the expected commit.
+#   - Detects partial .wasm/.sha256 asset pairs and immutable releases.
+#   - Reuses existing release assets instead of rebuilding when present.
+#   - Idempotent: skips Market upload when the listing already has the version.
+#   - Preserves diagnostic artifacts on failure for post-mortem analysis.
+
+on:
+    workflow_call:
+        inputs:
+            tag:
+                description: Plugin release tag to publish (e.g. v1.2.3)
+                required: true
+                type: string
+            release_sha:
+                description: >-
+                    Commit the tag must point at. Leave empty to use the tag's own commit.
+                    When provided, the workflow fails before any write if the tag points elsewhere.
+                required: false
+                type: string
+                default: ''
+            plugin-name:
+                description: Exact Market listing name (set this or plugin-id, not both)
+                required: false
+                type: string
+                default: ''
+            plugin-id:
+                description: Numeric or public Market listing ID (set this or plugin-name, not both)
+                required: false
+                type: string
+                default: ''
+            wasm-file:
+                description: Path to the plugin .wasm file, relative to the repository root
+                required: true
+                type: string
+            track:
+                description: Release track (stable, beta or alpha)
+                required: false
+                type: string
+                default: stable
+            market_warn:
+                description: Warn instead of failing when Market credentials or the listing are missing
+                required: false
+                type: boolean
+                default: false
+            sign-plugin:
+                description: Sign the plugin with Ed25519 before uploading (requires PLUGIN_SIGNING_KEY secret)
+                required: false
+                type: boolean
+                default: false
+            developer-name:
+                description: Developer name embedded in signed metadata (required when sign-plugin is true)
+                required: false
+                type: string
+                default: ''
+
+permissions:
+    contents: read
+
+jobs:
+    publish:
+        name: 📎 Publish ${{ inputs.tag }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        permissions:
+            contents: write
+        env:
+            TAG: ${{ inputs.tag }}
+            RELEASE_SHA: ${{ inputs.release_sha }}
+            WASM_FILE: ${{ inputs.wasm-file }}
+            GH_REPO: ${{ github.repository }}
+        steps:
+            - name: 🕶️ Checkout the released source
+              uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.tag }}
+                  persist-credentials: false
+
+            - name: 🧾 Resolve version from tag
+              id: version
+              run: |
+                  set -euo pipefail
+                  version="${TAG#v}"
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+                  echo "Resolved version $version from tag $TAG"
+
+            - name: 🔎 Verify tag points to the expected commit
+              id: commit-check
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  source_sha="$(git rev-parse 'HEAD^{commit}')"
+                  expected="${RELEASE_SHA:-$source_sha}"
+                  if [[ "$source_sha" != "$expected" ]]; then
+                      echo "::error::Tag $TAG points to $source_sha, but the expected release commit is $expected. Refusing to publish."
+                      exit 1
+                  fi
+                  echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+                  echo "Verified $TAG points to $source_sha."
+
+            - name: 🔎 Verify the GitHub release and detect asset state
+              id: release
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  set -euo pipefail
+
+                  # Fetch the GitHub release for this tag.
+                  if ! release="$(gh api "repos/$GH_REPO/releases/tags/$TAG" 2>/dev/null)"; then
+                      echo "::error::No GitHub release found for tag $TAG. Create the release first (e.g. via Release Please)."
+                      exit 1
+                  fi
+
+                  # Draft releases cannot be published to.
+                  if [[ "$(jq -r '.draft' <<< "$release")" != false ]]; then
+                      echo "::error::GitHub release $TAG is still a draft. Publish it first."
+                      exit 1
+                  fi
+
+                  # Detect partial .wasm/.sha256 asset pairs.
+                  wasm_name="$(basename "$WASM_FILE")"
+                  checksum_name="$wasm_name.sha256"
+                  has_wasm="$(jq --arg name "$wasm_name" 'any(.assets[]; .name == $name)' <<< "$release")"
+                  has_checksum="$(jq --arg name "$checksum_name" 'any(.assets[]; .name == $name)' <<< "$release")"
+
+                  if [[ "$has_wasm" != "$has_checksum" ]]; then
+                      echo "::error::Release $TAG has a partial asset set: $([ "$has_wasm" == true ] && echo "present" || echo "missing") $wasm_name, $([ "$has_checksum" == true ] && echo "present" || echo "missing") $checksum_name. Repair the pair manually before retrying."
+                      exit 1
+                  fi
+
+                  # Immutable releases cannot accept new assets.
+                  if [[ "$has_wasm" == false && "$(jq -r '.immutable' <<< "$release")" == true ]]; then
+                      echo "::error::Release $TAG is immutable and missing $wasm_name / $checksum_name. Immutable releases cannot accept new assets; create a new release instead."
+                      exit 1
+                  fi
+
+                  echo "assets_present=$has_wasm" >> "$GITHUB_OUTPUT"
+                  notes="$(jq -r '.body // ""' <<< "$release")"
+                  marker="release_notes_$(date +%s)_$RANDOM"
+                  {
+                      echo "market_release_notes<<$marker"
+                      printf '%s\n' "$notes"
+                      echo "$marker"
+                  } >> "$GITHUB_OUTPUT"
+                  echo "Release $TAG verified. Assets present: $has_wasm."
+
+            # ============================================================
+            # BUILD SECTION — adapt this to your plugin's build system.
+            # Replace the placeholder below with your actual build command.
+            # Examples:
+            #   Rust/WASM:  cargo build --release --target wasm32-wasip2
+            #   AssemblyScript: npm run build
+            #   Pre-built:  (skip this step, download from a previous run)
+            # ============================================================
+            - name: 🔨 Build the plugin
+              if: steps.release.outputs.assets_present == 'false'
+              run: |
+                  set -euo pipefail
+                  echo "::warning::BUILD SECTION PLACEHOLDER — replace this step with your plugin's build command."
+                  echo "Example for Rust: cargo build --release --target wasm32-wasip2"
+                  echo "The built .wasm must be at: $WASM_FILE"
+                  # TODO: Replace with your build command, e.g.:
+                  # cargo build --release --target wasm32-wasip2
+                  # cp target/wasm32-wasip2/release/my_plugin.wasm "$WASM_FILE"
+                  exit 1
+
+            - name: 🔏 Sign the plugin artifact
+              if: steps.release.outputs.assets_present == 'false' && inputs.sign-plugin
+              uses: damienmillet/pumpkinmc-market-action/actions/sign-pumpkin-plugin@v1
+              with:
+                  plugin-name: ${{ inputs.plugin-name }}
+                  version: ${{ steps.version.outputs.version }}
+                  wasm-file: ${{ inputs.wasm-file }}
+                  developer-name: ${{ inputs.developer-name }}
+                  signing-key: ${{ secrets.PLUGIN_SIGNING_KEY }}
+
+            - name: 📦 Generate checksum
+              if: steps.release.outputs.assets_present == 'false'
+              run: |
+                  set -euo pipefail
+                  wasm_name="$(basename "$WASM_FILE")"
+                  (cd "$(dirname "$WASM_FILE")" && sha256sum "$wasm_name" > "$wasm_name.sha256")
+                  echo "Generated $wasm_name.sha256"
+
+            - name: 📥 Download existing release assets
+              if: steps.release.outputs.assets_present == 'true'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  wasm_name="$(basename "$WASM_FILE")"
+                  mkdir -p "$(dirname "$WASM_FILE")"
+                  gh release download "$TAG" --dir "$(dirname "$WASM_FILE")" \
+                      --pattern "$wasm_name" --pattern "$wasm_name.sha256"
+                  echo "Downloaded existing assets for $TAG"
+
+            - name: 🔎 Verify checksum
+              run: |
+                  set -euo pipefail
+                  wasm_name="$(basename "$WASM_FILE")"
+                  (cd "$(dirname "$WASM_FILE")" && sha256sum --check "$wasm_name.sha256")
+
+            - name: 📤 Attach artifacts to the GitHub release
+              if: steps.release.outputs.assets_present == 'false'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  wasm_path="$WASM_FILE"
+                  gh release upload "$TAG" "$wasm_path" "$wasm_path.sha256"
+                  echo "Uploaded $wasm_path and $wasm_path.sha256 to release $TAG"
+
+            - name: 🛒 Publish to Pumpkin Market
+              id: market
+              uses: damienmillet/pumpkinmc-market-action@v1
+              with:
+                  plugin-name: ${{ inputs.plugin-name }}
+                  plugin-id: ${{ inputs.plugin-id }}
+                  version: ${{ steps.version.outputs.version }}
+                  wasm-file: ${{ inputs.wasm-file }}
+                  track: ${{ inputs.track }}
+                  release-notes: ${{ steps.release.outputs.market_release_notes }}
+                  api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+                  warn: ${{ inputs.market_warn }}
+
+            - name: 📋 Publish summary
+              if: always()
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  {
+                      echo "### 📎 Release $TAG"
+                      echo ""
+                      echo "| Fact | Value |"
+                      echo "| --- | --- |"
+                      echo "| Tag | $TAG |"
+                      echo "| Version | ${{ steps.version.outputs.version }} |"
+                      echo "| Commit | ${{ steps.commit-check.outputs.source_sha }} |"
+                      echo "| Assets already present | ${{ steps.release.outputs.assets_present }} |"
+                      echo "| Market status | ${{ steps.market.outputs.status || 'not reached' }} |"
+                      echo ""
+                      echo "[Open the GitHub release](${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG)"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: 📦 Preserve diagnostic artifacts on failure
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: release-diagnostics-${{ inputs.tag }}
+                  path: |
+                      ${{ inputs.wasm-file }}
+                      ${{ inputs.wasm-file }}.sha256
+                  retention-days: 7
+                  if-no-files-found: ignore

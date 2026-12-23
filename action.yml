@@ -5,6 +5,13 @@ branding:
     icon: upload-cloud
     color: orange
 inputs:
+    manifest-file:
+        description: Path to a JSON manifest for multi-plugin releases; when set, all other per-plugin inputs are ignored except api-token, api-url, warn and fail-fast
+        required: false
+    fail-fast:
+        description: In manifest mode, stop on the first failed entry (true) or process all entries and report every result (false)
+        required: false
+        default: 'true'
     plugin-id:
         description: Numeric database ID or public ID of the Market listing; set this or plugin-name, but not both
         required: false
@@ -28,9 +35,12 @@ inputs:
         required: false
         default: stable
     release-notes:
-        description: Release notes to include in Market version metadata
+        description: Release notes to include in Market version metadata; overrides release-notes-file when both are set
         required: false
         default: ''
+    release-notes-file:
+        description: Path to a UTF-8 file containing the release notes (used when release-notes is empty); the file must contain only the desired notes
+        required: false
     metadata-file:
         description: Path to a JSON object containing listing metadata; combined with direct inputs if needed
         required: false
@@ -96,7 +106,7 @@ outputs:
     listing-name:
         description: Canonical Market listing name
     status:
-        description: Operation result (success or skipped)
+        description: Operation result (success, skipped or failure)
     published-version:
         description: Version successfully published to the listing
     verified-public-key:
@@ -105,6 +115,16 @@ outputs:
         description: Signing timestamp from the verified metadata
     wasm-sha256:
         description: SHA-256 digest of the verified input bytes
+    manifest-total:
+        description: In manifest mode, total number of entries processed
+    manifest-succeeded:
+        description: In manifest mode, number of entries that succeeded
+    manifest-skipped:
+        description: In manifest mode, number of entries that were skipped
+    manifest-failed:
+        description: In manifest mode, number of entries that failed
+    manifest-results:
+        description: In manifest mode, JSON array with the per-entry result (name, status, listingId, listingName, publishedVersion, message)
 runs:
     using: node24
     main: src/index.mjs

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
     makeTempDir,
@@ -421,6 +422,111 @@ test('rejects a missing screenshot file before any network call', async () => {
     } finally {
         await market.close();
     }
+});
+
+test('publishes with release notes read from a file', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const notesFile = path.join(dir, 'notes.md');
+        fs.writeFileSync(notesFile, '## Changes\n- Fix plugin behavior\n');
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_RELEASE-NOTES-FILE': notesFile,
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const put = market.requests.find((request) => request.method === 'PUT');
+        assert.ok(put, 'expected a PUT request');
+        const body = put.body.toString('latin1');
+        assert.ok(body.includes('Fix plugin behavior'));
+        assert.ok(body.includes('"releaseNotes"'));
+    } finally {
+        await market.close();
+    }
+});
+
+test('direct release-notes input overrides release-notes-file', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const notesFile = path.join(dir, 'notes.md');
+        fs.writeFileSync(notesFile, 'File notes content');
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_RELEASE-NOTES': 'Direct notes content',
+                'INPUT_RELEASE-NOTES-FILE': notesFile,
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const put = market.requests.find((request) => request.method === 'PUT');
+        assert.ok(put, 'expected a PUT request');
+        const body = put.body.toString('latin1');
+        assert.ok(body.includes('Direct notes content'));
+        assert.ok(!body.includes('File notes content'));
+    } finally {
+        await market.close();
+    }
+});
+
+test('fails when the release notes file does not exist', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(
+        baseEnv(dir, {
+            'INPUT_RELEASE-NOTES-FILE': path.join(dir, 'missing.md'),
+        }),
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Release notes file not found/);
+});
+
+test('fails when the release notes file is empty', async () => {
+    const dir = makeTempDir();
+    const notesFile = path.join(dir, 'empty.md');
+    fs.writeFileSync(notesFile, '');
+    const result = await runAction(
+        baseEnv(dir, {
+            'INPUT_RELEASE-NOTES-FILE': notesFile,
+        }),
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Release notes file is empty/);
+});
+
+test('fails when the release notes file is not valid UTF-8', async () => {
+    const dir = makeTempDir();
+    const notesFile = path.join(dir, 'invalid.md');
+    fs.writeFileSync(notesFile, Buffer.from([0xff, 0xfe, 0xfd]));
+    const result = await runAction(
+        baseEnv(dir, {
+            'INPUT_RELEASE-NOTES-FILE': notesFile,
+        }),
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /not valid UTF-8/);
+});
+
+test('fails when the release notes file exceeds the size limit', async () => {
+    const dir = makeTempDir();
+    const notesFile = path.join(dir, 'oversized.md');
+    fs.writeFileSync(notesFile, Buffer.alloc(64 * 1024 + 1, 0x61));
+    const result = await runAction(
+        baseEnv(dir, {
+            'INPUT_RELEASE-NOTES-FILE': notesFile,
+        }),
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /exceeds the 65536-byte limit/);
 });
 
 test('dry-run performs zero write requests while resolving the listing', async () => {
