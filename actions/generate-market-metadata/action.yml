@@ -1,0 +1,39 @@
+name: Generate Pumpkin Market metadata
+description: Generate Market listing metadata from canonical plugin information and a README
+author: damienmillet
+branding:
+    icon: file-text
+    color: blue
+inputs:
+    plugin-info-file:
+        description: Path to a JSON object containing name, description, optional translatedDescriptions, and commands
+        required: true
+    readme-file:
+        description: Optional Markdown README combined with the default-locale description
+        required: false
+    readme-path:
+        description: Repository-relative README path used in links; defaults to readme-file
+        required: false
+    repository-url:
+        description: HTTPS repository URL used to absolutize relative README links; required with readme-file
+        required: false
+    release-tag:
+        description: Release tag used in generated README links; required with readme-file
+        required: false
+    locale:
+        description: Locale receiving the plugin summary and README details
+        required: false
+        default: en-US
+    output-file:
+        description: Path where the deterministic Market metadata JSON is written
+        required: true
+outputs:
+    metadata-file:
+        description: Absolute path of the generated metadata JSON
+    command-count:
+        description: Number of generated command entries
+    locale-count:
+        description: Number of localized descriptions in the generated metadata
+runs:
+    using: node24
+    main: src/index.mjs

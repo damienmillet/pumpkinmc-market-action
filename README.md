@@ -14,6 +14,8 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
 - Update listing metadata: display name, category, descriptions (per locale),
   keywords, source and video links, early-access flag and commands, from
   direct inputs or a JSON `metadata-file` (`patch` or `full` validation mode).
+- Generate listing metadata from canonical plugin JSON and a README with the
+  companion `generate-market-metadata` action.
 - Update media: listing icon (`icon-file`) and screenshots (`screenshots`,
   add-only).
 - Publish, update metadata and update media in a single run, or each
@@ -86,6 +88,36 @@ metadata field (`name`, `category`, `sourceLink`, `youtubeVideoUrl`,
 `patch` mode updates only the provided fields. Publishing a release and
 updating metadata can be combined in one step: the action then performs the
 upload first, then the metadata update.
+
+### Generate metadata from plugin information
+
+The companion [`generate-market-metadata`](actions/generate-market-metadata/README.md)
+action builds a deterministic `metadata-file` from canonical plugin JSON and an
+optional README. It generates localized descriptions and commands, removes
+generated documentation and `Installation`/`Commands` sections, and rewrites
+relative README links to the release tag.
+
+```yaml
+- uses: damienmillet/pumpkinmc-market-action/actions/generate-market-metadata@v1
+  id: metadata
+  with:
+    plugin-info-file: .github/plugin-info.json
+    readme-file: README.md
+    repository-url: https://github.com/${{ github.repository }}
+    release-tag: ${{ github.ref_name }}
+    output-file: ${{ runner.temp }}/market-metadata.json
+
+- uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    metadata-file: ${{ steps.metadata.outputs.metadata-file }}
+    description: An optional explicit override
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+Direct inputs such as `description`, `display-name`, and `commands` override
+the generated values. Existing manually authored `metadata-file` workflows are
+unchanged.
 
 ### Update media
 
@@ -169,6 +201,7 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
+- [x] Generate listing metadata from plugin information and README files
 - [x] Media: listing icon and screenshots (add-only)
 
 ## Development
