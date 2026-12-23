@@ -1,0 +1,179 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as path from 'node:path';
+import {
+    makeTempDir,
+    readFileIfExists,
+    respondJson,
+    runAction,
+    startMockMarket,
+    writeWasmFile,
+} from './helpers.mjs';
+
+function baseEnv(dir, overrides = {}) {
+    const wasmFile = writeWasmFile(dir);
+    return {
+        'INPUT_PLUGIN-ID': '42',
+        'INPUT_VERSION': '1.2.3',
+        'INPUT_WASM-FILE': wasmFile,
+        'INPUT_API-TOKEN': 'secret-token',
+        'INPUT_TRACK': 'stable',
+        GITHUB_OUTPUT: path.join(dir, 'output.txt'),
+        GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md'),
+        ...overrides,
+    };
+}
+
+test('fails when both or none of plugin-id/plugin-name are set', async () => {
+    const dir = makeTempDir();
+    const none = await runAction(baseEnv(dir, { 'INPUT_PLUGIN-ID': '' }));
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /Set exactly one of plugin-name or plugin-id/);
+
+    const both = await runAction(baseEnv(dir, { 'INPUT_PLUGIN-NAME': 'MyPlugin' }));
+    assert.equal(both.code, 1);
+    assert.match(both.stderr, /Set exactly one of plugin-name or plugin-id/);
+});
+
+test('fails when the wasm file does not exist', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(baseEnv(dir, { 'INPUT_WASM-FILE': path.join(dir, 'missing.wasm') }));
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /WASM file not found/);
+});
+
+test('fails on an invalid track', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(baseEnv(dir, { 'INPUT_TRACK': 'nightly' }));
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /track must be one of: stable, beta, alpha/);
+});
+
+test('fails on a non-https api-url', async () => {
+    const dir = makeTempDir();
+    const result = await runAction(baseEnv(dir, { 'INPUT_API-URL': 'http://market.example.com' }));
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /api-url must use https/);
+});
+
+test('empty token fails by default and skips with warn', async () => {
+    const dir = makeTempDir();
+    const failing = await runAction(baseEnv(dir, { 'INPUT_API-TOKEN': '' }));
+    assert.equal(failing.code, 1);
+    assert.match(failing.stderr, /api-token input is empty/);
+
+    const skipping = await runAction(baseEnv(dir, { 'INPUT_API-TOKEN': '', 'INPUT_WARN': 'true' }));
+    assert.equal(skipping.code, 0);
+    assert.match(skipping.stderr, /::warning::/);
+    assert.match(readFileIfExists(path.join(dir, 'output.txt')), /skipped/);
+});
+
+test('unknown listing fails by default and skips with warn', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 404, { error: 'not found' }));
+    try {
+        const dir = makeTempDir();
+        const env = baseEnv(dir, { 'INPUT_API-URL': market.baseUrl });
+        const failing = await runAction(env);
+        assert.equal(failing.code, 1);
+        assert.match(failing.stderr, /no Market listing with ID "42" exists/);
+
+        const skippingDir = makeTempDir();
+        const skipping = await runAction(baseEnv(skippingDir, { 'INPUT_API-URL': market.baseUrl, 'INPUT_WARN': 'true' }));
+        assert.equal(skipping.code, 0);
+        assert.match(readFileIfExists(path.join(skippingDir, 'output.txt')), /skipped/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishes a new version by plugin-id', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(
+            baseEnv(dir, {
+                'INPUT_API-URL': market.baseUrl,
+                'INPUT_TRACK': 'beta',
+                'INPUT_RELEASE-NOTES': '## Changes\n- Fix plugin behavior',
+            }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+
+        const put = market.requests.find((request) => request.method === 'PUT');
+        assert.ok(put, 'expected a PUT request');
+        assert.equal(put.url, '/api/plugins/42');
+        assert.equal(put.headers.authorization, 'Bearer secret-token');
+        const body = put.body.toString('latin1');
+        assert.ok(body.includes('"version":"1.2.3"'));
+        assert.ok(body.includes('"track":"beta"'));
+        assert.ok(body.includes('Fix plugin behavior'));
+
+        const output = readFileIfExists(path.join(dir, 'output.txt'));
+        assert.match(output, /listing-id[\s\S]*42/);
+        assert.match(output, /listing-name[\s\S]*MyPlugin/);
+        assert.match(output, /status[\s\S]*success/);
+        assert.match(output, /published-version[\s\S]*1\.2\.3/);
+        assert.match(readFileIfExists(path.join(dir, 'summary.md')), /published to Pumpkin Market/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('skips the upload when the listing already has the version', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { id: 42, name: 'MyPlugin', version: '1.2.3' }));
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(baseEnv(dir, { 'INPUT_API-URL': market.baseUrl }));
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(market.requests.filter((request) => request.method === 'PUT').length, 0);
+        assert.match(result.stdout, /skipped the upload/);
+        assert.match(readFileIfExists(path.join(dir, 'output.txt')), /status[\s\S]*success/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishes by exact plugin-name lookup', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET' && req.url.startsWith('/api/v1/rest/plugins?')) {
+            return respondJson(res, 200, [
+                { id: 1, name: 'OtherPlugin', version: '1.0.0' },
+                { id: 42, name: 'myplugin', version: null },
+            ]);
+        }
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 200, { ok: true });
+    });
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(
+            baseEnv(dir, { 'INPUT_API-URL': market.baseUrl, 'INPUT_PLUGIN-ID': '', 'INPUT_PLUGIN-NAME': 'MyPlugin' }),
+        );
+        assert.equal(result.code, 0, result.stderr);
+        const put = market.requests.find((request) => request.method === 'PUT');
+        assert.ok(put, 'expected a PUT request');
+        assert.equal(put.url, '/api/plugins/42');
+    } finally {
+        await market.close();
+    }
+});
+
+test('fails when the Market rejects the upload and redacts the token', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.method === 'GET') return respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+        respondJson(res, 500, 'upload rejected for secret-token');
+    });
+    try {
+        const dir = makeTempDir();
+        const result = await runAction(baseEnv(dir, { 'INPUT_API-URL': market.baseUrl }));
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, /\(500\)/);
+        assert.ok(!result.stderr.includes('secret-token'));
+        assert.ok(result.stderr.includes('[redacted]'));
+    } finally {
+        await market.close();
+    }
+});

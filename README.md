@@ -1,0 +1,109 @@
+# Pumpkin MC Market Action
+
+A GitHub Action that publishes a Pumpkin plugin release (`.wasm`) to its
+[Pumpkin Market](https://market.pumpkinmc.org) listing through the Market API.
+
+Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
+`FormData` are built in), so there is nothing to install or build.
+
+## Features
+
+- Publish a new version: uploads the `.wasm` file with its version, release
+  track (`stable`, `beta` or `alpha`) and release notes.
+- Resolves the listing by numeric/public ID (`plugin-id`) or by exact name
+  (`plugin-name`).
+- **Idempotent**: if the listing already has the requested version, the upload
+  is skipped, so retried release jobs are safe.
+- `warn: true` turns missing credentials or listing into a warning and a
+  `skipped` status instead of a failure.
+- Step summary, outputs, bounded API responses and token redaction in error
+  messages.
+
+## Prerequisites
+
+1. Create the plugin listing on [market.pumpkinmc.org](https://market.pumpkinmc.org)
+   (the API publishes to an existing listing; it does not create one).
+2. Generate a Market API token in your account settings with the
+   `plugins:update` and `plugins:versions:upload` scopes.
+3. Store the token as a GitHub Actions secret, e.g. `PUMPKIN_MARKET_TOKEN`.
+
+## Usage
+
+```yaml
+steps:
+    - uses: actions/checkout@v4
+
+    - name: Build the plugin
+      run: cargo build --release --target wasm32-wasip2
+
+    - name: Publish to Pumpkin Market
+      uses: damienmillet/pumpkinmc-market-action@v1
+      with:
+          plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+          version: ${{ github.ref_name }} # or any version string, without a leading v
+          wasm-file: target/wasm32-wasip2/release/my_plugin.wasm
+          track: stable
+          release-notes: |
+              ## Changes
+              - Fix plugin behavior
+          api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+Pin the action to a full-length commit SHA or a version tag in real workflows.
+
+## Inputs
+
+| Input | Required | Default | Description |
+| --- | --- | --- | --- |
+| `plugin-id` | No | | Numeric database ID or public ID of the listing; set this or `plugin-name`, but not both |
+| `plugin-name` | No | | Exact listing name; set this or `plugin-id`, but not both |
+| `version` | Yes | | Plugin version to publish, without a leading `v` |
+| `wasm-file` | Yes | | Path to the plugin `.wasm` file |
+| `track` | No | `stable` | Release track: `stable`, `beta` or `alpha` |
+| `release-notes` | No | `""` | Release notes included in the Market version metadata |
+| `api-token` | No | | Market API token (`plugins:update` + `plugins:versions:upload`); required unless `warn` is `true` |
+| `api-url` | No | `https://market.pumpkinmc.org` | Market base URL; must use `https` (plain HTTP allowed on loopback for tests) |
+| `warn` | No | `false` | Warn and skip instead of failing when the token or listing is unavailable |
+
+## Outputs
+
+| Output | Description |
+| --- | --- |
+| `listing-id` | Resolved numeric Market database ID |
+| `listing-name` | Canonical Market listing name |
+| `status` | Operation result: `success` or `skipped` |
+| `published-version` | Version successfully published to the listing |
+
+## Market API endpoints used
+
+The Market API is not publicly documented; these endpoints are derived from the
+official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
+
+- `GET /api/v1/rest/plugins/{id}` — resolve a listing by ID (404 when absent).
+- `GET /api/v1/rest/plugins?q={name}&limit=20&page={n}` — fuzzy search, paged
+  until an exact case-insensitive name match is found (up to 10 pages).
+- `PUT /api/plugins/{id}` — multipart upload with a `wasm` file part
+  (`application/wasm`) and a `metadata` JSON part
+  (`{version, track, releaseNotes}`), authenticated with `Authorization: Bearer <token>`.
+
+## Roadmap
+
+- [x] Publish a release (`.wasm`, version, track, release notes)
+- [ ] Update listing metadata (category, descriptions, keywords, commands…)
+- [ ] Media: listing icon and screenshots
+
+## Development
+
+Requires Node 22+ (the action itself runs on Node 24). No dependencies to
+install.
+
+```sh
+node --test tests/*.test.mjs
+```
+
+Tests use a mock Market server on `127.0.0.1` and run the real entrypoint in a
+child process; no network access is needed.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,230 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as path from 'node:path';
+import {
+    MARKET_URL,
+    findListingById,
+    findListingByName,
+    marketUrl,
+    publishVersion,
+} from '../src/market.mjs';
+import { makeTempDir, respondJson, startMockMarket, writeWasmFile } from './helpers.mjs';
+
+test('marketUrl defaults to the public Market URL', () => {
+    assert.equal(marketUrl(''), MARKET_URL);
+    assert.equal(marketUrl('   '), MARKET_URL);
+});
+
+test('marketUrl strips trailing slashes', () => {
+    assert.equal(marketUrl('https://market.pumpkinmc.org/'), 'https://market.pumpkinmc.org');
+});
+
+test('marketUrl allows https and loopback http only', () => {
+    assert.equal(marketUrl('https://example.com'), 'https://example.com');
+    assert.equal(marketUrl('http://127.0.0.1:1234'), 'http://127.0.0.1:1234');
+    assert.equal(marketUrl('http://localhost:1234'), 'http://localhost:1234');
+    assert.throws(() => marketUrl('http://example.com'), /must use https/);
+    assert.throws(() => marketUrl('not-a-url'), /must be an absolute URL/);
+});
+
+test('findListingById returns the listing on 200', async () => {
+    const market = await startMockMarket((req, res) => {
+        assert.equal(req.method, 'GET');
+        assert.equal(req.url, '/api/v1/rest/plugins/42');
+        respondJson(res, 200, { id: 42, name: 'MyPlugin', version: null });
+    });
+    try {
+        const listing = await findListingById(market.baseUrl, '42');
+        assert.deepEqual(listing, { id: 42, name: 'MyPlugin', version: null });
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingById returns undefined on 404', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 404, { error: 'not found' }));
+    try {
+        assert.equal(await findListingById(market.baseUrl, 'nope'), undefined);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingById throws on server error', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 500, { error: 'boom' }));
+    try {
+        await assert.rejects(findListingById(market.baseUrl, '42'), /\(500\)/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingById rejects invalid JSON and invalid shapes', async () => {
+    const market = await startMockMarket((req, res) => {
+        if (req.url.endsWith('/bad-json')) return respondJson(res, 200, 'not json');
+        respondJson(res, 200, { foo: 'bar' });
+    });
+    try {
+        await assert.rejects(findListingById(market.baseUrl, 'bad-json'), /not valid JSON/);
+        await assert.rejects(findListingById(market.baseUrl, 'bad-shape'), /not a valid listing/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingByName matches an exact name case-insensitively across pages', async () => {
+    const market = await startMockMarket((req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        assert.equal(url.pathname, '/api/v1/rest/plugins');
+        assert.equal(url.searchParams.get('q'), 'MyPlugin');
+        const page = Number(url.searchParams.get('page'));
+        if (page === 1) {
+            const listings = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: `Other${i}`, version: '1.0.0' }));
+            respondJson(res, 200, listings);
+        } else {
+            respondJson(res, 200, [{ id: 7, name: 'myplugin', version: '1.0.0' }]);
+        }
+    });
+    try {
+        const listing = await findListingByName(market.baseUrl, 'MyPlugin', 'secret');
+        assert.equal(listing.id, 7);
+        assert.equal(market.requests.length, 2);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingByName returns undefined when nothing matches', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 200, [{ id: 1, name: 'Other', version: '1.0.0' }]));
+    try {
+        assert.equal(await findListingByName(market.baseUrl, 'MyPlugin', 'secret'), undefined);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingByName throws on ambiguous names', async () => {
+    const market = await startMockMarket((req, res) =>
+        respondJson(res, 200, [
+            { id: 1, name: 'MyPlugin', version: '1.0.0' },
+            { id: 2, name: 'myplugin', version: '2.0.0' },
+        ]),
+    );
+    try {
+        await assert.rejects(findListingByName(market.baseUrl, 'MyPlugin', 'secret'), /multiple listings/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingByName throws when search keeps returning full pages without a match', async () => {
+    const market = await startMockMarket((req, res) => {
+        const listings = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: `Other${i}`, version: '1.0.0' }));
+        respondJson(res, 200, listings);
+    });
+    try {
+        await assert.rejects(findListingByName(market.baseUrl, 'MyPlugin', 'secret'), /use plugin-id instead/);
+        assert.equal(market.requests.length, 10);
+    } finally {
+        await market.close();
+    }
+});
+
+test('findListingByName throws on search failure', async () => {
+    const market = await startMockMarket((req, res) => respondJson(res, 500, { error: 'boom' }));
+    try {
+        await assert.rejects(findListingByName(market.baseUrl, 'MyPlugin', 'secret'), /Could not search Market plugins \(500\)/);
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishVersion uploads the wasm file and metadata with a Bearer token', async () => {
+    const dir = makeTempDir();
+    const wasmFile = writeWasmFile(dir);
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
+    try {
+        await publishVersion(
+            market.baseUrl,
+            { id: 42, name: 'MyPlugin' },
+            { version: '1.2.3', track: 'beta', releaseNotes: 'Fixes', wasmFile, token: 'secret-token' },
+        );
+        assert.equal(market.requests.length, 1);
+        const request = market.requests[0];
+        assert.equal(request.method, 'PUT');
+        assert.equal(request.url, '/api/plugins/42');
+        assert.equal(request.headers.authorization, 'Bearer secret-token');
+        assert.match(request.headers['content-type'], /^multipart\/form-data; boundary=/);
+        const body = request.body.toString('latin1');
+        assert.match(body, /name="wasm"/);
+        assert.match(body, /application\/wasm/);
+        assert.match(body, /name="metadata"/);
+        assert.ok(body.includes('{"version":"1.2.3","track":"beta","releaseNotes":"Fixes"}'));
+        assert.ok(request.body.includes(Buffer.from([0x00, 0x61, 0x73, 0x6d])));
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishVersion omits empty release notes', async () => {
+    const dir = makeTempDir();
+    const wasmFile = writeWasmFile(dir);
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
+    try {
+        await publishVersion(
+            market.baseUrl,
+            { id: 42, name: 'MyPlugin' },
+            { version: '1.2.3', track: 'stable', releaseNotes: '', wasmFile, token: 'secret-token' },
+        );
+        const body = market.requests[0].body.toString('latin1');
+        assert.ok(body.includes('{"version":"1.2.3","track":"stable"}'));
+        assert.ok(!body.includes('releaseNotes'));
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishVersion throws on API error and redacts the token', async () => {
+    const dir = makeTempDir();
+    const wasmFile = writeWasmFile(dir);
+    const market = await startMockMarket((req, res) => respondJson(res, 500, 'failure with secret-token inside'));
+    try {
+        await assert.rejects(
+            publishVersion(
+                market.baseUrl,
+                { id: 42, name: 'MyPlugin' },
+                { version: '1.2.3', track: 'stable', releaseNotes: '', wasmFile, token: 'secret-token' },
+            ),
+            (error) => {
+                assert.match(error.message, /\(500\)/);
+                assert.ok(!error.message.includes('secret-token'));
+                assert.ok(error.message.includes('[redacted]'));
+                return true;
+            },
+        );
+    } finally {
+        await market.close();
+    }
+});
+
+test('publishVersion resolves the wasm file relative to the caller cwd', async () => {
+    const dir = makeTempDir();
+    writeWasmFile(dir, 'relative.wasm');
+    const market = await startMockMarket((req, res) => respondJson(res, 200, { ok: true }));
+    try {
+        await publishVersion(
+            market.baseUrl,
+            { id: 42, name: 'MyPlugin' },
+            {
+                version: '1.2.3',
+                track: 'stable',
+                releaseNotes: '',
+                wasmFile: path.relative(process.cwd(), path.join(dir, 'relative.wasm')),
+                token: 'secret-token',
+            },
+        );
+        assert.equal(market.requests.length, 1);
+    } finally {
+        await market.close();
+    }
+});
