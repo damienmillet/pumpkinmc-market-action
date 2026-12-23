@@ -183,6 +183,11 @@ node --test tests/*.test.mjs
 Tests use a mock Market server on `127.0.0.1` and run the real entrypoint in a
 child process; no network access is needed.
 
+## Releases
+
+Versioned releases are published as GitHub Releases with `vX.Y.Z` tags and a
+moving major tag (`v1`). See [CHANGELOG](CHANGELOG.md) for the release notes.
+
 ## License
 
 [MIT](LICENSE)
