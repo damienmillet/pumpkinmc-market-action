@@ -18,6 +18,8 @@ Written in plain JavaScript for Node 24 with **zero dependencies** (`fetch` and
   direct inputs or a JSON `metadata-file` (`patch` or `full` validation mode).
 - Generate listing metadata from canonical plugin JSON and a README with the
   companion `generate-market-metadata` action.
+- Smoke-test a built plugin on a real Pumpkin server with the companion
+  `test-pumpkin-plugin` action before publishing.
 - Update media: listing icon (`icon-file`) and screenshots (`screenshots`,
   add-only).
 - Publish, update metadata and update media in a single run, or each
@@ -110,6 +112,37 @@ component for dynamic signing, use the companion
 `market-output-file`, then pass that output to the root action. The companion
 [`sign-pumpkin-plugin`](actions/sign-pumpkin-plugin/README.md) action creates
 the signed artifact and refreshes an adjacent checksum.
+
+### Smoke-test on a real Pumpkin server
+
+The companion [`test-pumpkin-plugin`](actions/test-pumpkin-plugin/README.md)
+action loads a built plugin on a real Pumpkin server in a temporary directory
+before publishing. It downloads a pinned Pumpkin release (SHA-256 verified),
+starts the server on loopback-only free ports, waits for a configurable
+readiness log, optionally runs console commands, fails on unexpected errors,
+and always stops the server and cleans up.
+
+```yaml
+- name: Smoke-test on a real Pumpkin server
+  uses: damienmillet/pumpkinmc-market-action/actions/test-pumpkin-plugin@v1
+  with:
+    wasm-file: target/wasm32-wasip2/release/my_plugin.wasm
+    commands: |
+      list
+      plugins
+
+- name: Publish to Pumpkin Market
+  uses: damienmillet/pumpkinmc-market-action@v1
+  with:
+    plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID }}
+    version: ${{ github.ref_name }}
+    wasm-file: target/wasm32-wasip2/release/my_plugin.wasm
+    api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+```
+
+The action reuses the build artifact; it does not rebuild the plugin. See the
+[action README](actions/test-pumpkin-plugin/README.md) for the tested
+Pumpkin/API/WASI combination and all configuration options.
 
 ### Update listing metadata only
 
@@ -256,6 +289,7 @@ official [Market-Frontend](https://github.com/Pumpkin-MC/Market-Frontend) code:
 
 - [x] Publish a release (`.wasm`, version, track, release notes)
 - [x] Sign and verify Pumpkin plugins with pinned Ed25519 public keys
+- [x] Smoke-test a built plugin on a real Pumpkin server before publishing
 - [x] Update listing metadata (category, descriptions, keywords, commands…)
 - [x] Generate listing metadata from plugin information and README files
 - [x] Media: listing icon and screenshots (add-only)
