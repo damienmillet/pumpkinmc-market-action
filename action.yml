@@ -17,6 +17,12 @@ inputs:
     wasm-file:
         description: Path to the plugin .wasm file; set together with version
         required: false
+    expected-public-key:
+        description: Trusted Ed25519 public key used to verify the signed WASM before any Market request
+        required: false
+    expected-plugin-name:
+        description: Expected signed plugin name; defaults to plugin-name and is required with plugin-id when verifying
+        required: false
     track:
         description: Release track (stable, beta or alpha)
         required: false
@@ -85,6 +91,12 @@ outputs:
         description: Operation result (success or skipped)
     published-version:
         description: Version successfully published to the listing
+    verified-public-key:
+        description: Verified Ed25519 public key when expected-public-key is set
+    verified-issued-at:
+        description: Signing timestamp from the verified metadata
+    wasm-sha256:
+        description: SHA-256 digest of the verified input bytes
 runs:
     using: node24
     main: src/index.mjs
